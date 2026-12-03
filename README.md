@@ -43,24 +43,29 @@ Open the printed local URL. Add `/host` to it and sign in with the value you set
 
 Before the event, try a complete round in the fellowship hall with the projector, an iPhone using Safari and an Android phone using Chrome. Test QR entry over venue Wi-Fi, a point earned on each phone, canceling and taking a selfie, refreshing, closing scoring and opening a downloaded keepsake in Photos or Gallery. After rehearsal, open a **new waiting room** for the event.
 
-## Deploy to your Cloudflare account
+## Production and future releases
 
-1. Install the locked dependencies with `npm ci`. Sign in using `npx wrangler login`.
-2. Create the production database with `npx wrangler d1 create cyg-human-bingo`. In `wrangler.jsonc`, replace the example `database_id` with the returned UUID. Keep the binding named `DB`.
-3. Run the following commands from the repo. The first applies migrations to the **remote** database. The last publishes the Worker and its static assets.
+The deployed player address is [cyg-human-bingo.mcis2gud.workers.dev](https://cyg-human-bingo.mcis2gud.workers.dev/). Organizers use the [host desk](https://cyg-human-bingo.mcis2gud.workers.dev/host). Open the [live leaderboard](https://cyg-human-bingo.mcis2gud.workers.dev/leaderboard) on the projector.
+
+The production Worker is named `cyg-human-bingo`. Its `DB` binding points to the event’s D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
+
+1. Install the locked dependencies with `npm ci` and sign in to the event’s Cloudflare account with `npx wrangler login`.
+2. Build, verify the deployment package, apply any pending migrations, and publish from the repository root.
 
    ```sh
-   npm run db:remote
+   npm test
    npm run deploy:check
+   npm run db:remote
    npm run deploy
    ```
 
-4. Run `npx wrangler secret put HOST_SECRET` and enter a long production host password at the prompt. Host sign-in is unavailable until the secret is set. Keep `.dev.vars` for local use only.
-5. Open the HTTPS address printed by Wrangler. Verify that `/host` signs in, that the public projector opens, and that its QR resolves to the player page on an actual phone. Use this verified URL on event signage.
+3. Verify the player, host and projector pages at the production address. The projector QR points to the player page. On an event phone, scan it using the venue Wi-Fi.
 
-For later releases, retain the same D1 binding and run remote migrations before deploying. Prompt changes use the host editor and require only **Save draft**. Closing scoring leaves the keepsakes available. Keep the site reachable through dinner so students can save theirs.
+The host password is stored as the encrypted Worker secret `HOST_SECRET`. To rotate it, run `npx wrangler secret put HOST_SECRET` and enter the new value at the prompt. Use a separate value in `.dev.vars` for local rehearsals. Prompt edits take effect through **Save draft** and starting a new round.
 
-Cloudflare documents the underlying setup in its [React and Vite guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/) and [D1 migration guide](https://developers.cloudflare.com/d1/reference/migrations/).
+For a separate Cloudflare account, create a D1 database using `npx wrangler d1 create cyg-human-bingo`, replace the database UUID in `wrangler.jsonc`, then follow the build, migration, deployment and secret steps above. Keep the site available after scoring closes so students can download their keepsakes.
+
+Cloudflare documents the setup in its [React and Vite guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/) and [D1 migration guide](https://developers.cloudflare.com/d1/reference/migrations/).
 
 ## Data and scoring
 

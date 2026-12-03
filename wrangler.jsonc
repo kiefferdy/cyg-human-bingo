@@ -8,8 +8,7 @@
     {
       "binding": "DB",
       "database_name": "cyg-human-bingo",
-      // Replace this local-only placeholder with the UUID returned by wrangler d1 create.
-      "database_id": "00000000-0000-4000-8000-000000000001",
+      "database_id": "c006974b-6732-4c3e-b2bb-1ff871a92d15",
       "migrations_dir": "migrations"
     }
   ]
