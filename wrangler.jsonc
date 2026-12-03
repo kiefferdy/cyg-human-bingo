@@ -8,8 +8,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cyg-human-bingo",
-      "database_id": "007f610a-f184-40d5-a376-ad9a156ca251",
+      "database_name": "human-bingo",
+      "database_id": "a14aca7d-ac43-4eb2-8632-2be2f7aef872",
       "migrations_dir": "migrations"
     }
   ]
