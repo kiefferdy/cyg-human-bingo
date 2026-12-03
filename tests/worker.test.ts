@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from '../worker/index.ts';
+import { draftSizeMessage, maxRequestBytes, seedPrompts } from '../shared/domain.ts';
 
 // The adapter executes the Worker's actual statements using SQLite, including
 // D1's all-or-nothing batch semantics. Each scenario gets its own database.
@@ -145,4 +146,63 @@ test('early host cutoff blocks subsequent claims and preserves the result', asyn
   assert.equal((await post(0)).status,200);
   assert.equal((await call('host/end',{roundId:round.id},host)).status,200);
   assert.equal((await call('leaderboard')).data.standings[0].score,1);
+});
+
+test('an empty draft survives reopening and a round requires at least one complete prompt', async t => {
+  const {sql,call,login} = fixture(); t.after(() => sql.close());
+  const host = await login();
+  const save = (draft: unknown, revision: number) => call('host/draft',{draft,revision},host,'PUT');
+  assert.equal((await save([],0)).status,200);
+  assert.deepEqual((await call('host',undefined,host)).data.draft,[]);
+  const empty = await call('host/start',{minutes:15,prizes:3,revision:1},host);
+  assert.equal(empty.status,422);
+  assert.match(empty.data.issues[0].message,/at least one prompt/);
+  const custom = {...seedPrompts[0],id:crypto.randomUUID(),title:''};
+  assert.equal((await save([custom],1)).status,200);
+  const incomplete = await call('host/start',{minutes:15,prizes:3,revision:2},host);
+  assert.equal(incomplete.status,422);
+  assert.equal(incomplete.data.issues[0].id,custom.id);
+  assert.equal((await save([custom,custom],2)).status,422);
+  assert.equal((await save([{...custom,id:'host-title'}],2)).status,422);
+  assert.equal((await save([{...custom,kind:'unknown'}],2)).status,422);
+  assert.equal((await call('host',undefined,host)).data.revision,2);
+});
+
+for (const kind of ['action','partner','shared'] as const) {
+  test('organizers can start and score a single '+kind+' prompt without an example', async t => {
+    const {sql,call,login,join} = fixture(); t.after(() => sql.close());
+    const host = await login(), player = await join('Pat');
+    const custom = {...seedPrompts[0],id:crypto.randomUUID(),kind,example:''};
+    assert.equal((await call('host/draft',{draft:[custom],revision:0},host,'PUT')).status,200);
+    const started = await call('host/start',{minutes:15,prizes:3,revision:1},host);
+    assert.equal(started.status,200);
+    assert.deepEqual(started.data.round.prompts,[custom]);
+    const claim = await call('claims',{roundId:started.data.round.id,promptId:custom.id,partnerLength:2,answerLength:2},player);
+    assert.equal(claim.status,200);
+    assert.deepEqual((await call('game',undefined,player)).data.claimed,[custom.id]);
+  });
+}
+
+test('the draft save byte limit includes the UTF-8 text and JSON envelope', async t => {
+  const {sql,call,login} = fixture(); t.after(() => sql.close());
+  const host = await login();
+  const draft = Array.from({length:190}, () => ({
+    id:crypto.randomUUID(),kind:'action',title:'Find a star',instruction:'星'.repeat(100),detail:'Color',example:''
+  }));
+  let remaining = maxRequestBytes - Buffer.byteLength(JSON.stringify({draft,revision:0}));
+  for (const prompt of draft) {
+    const extra = Math.min(remaining,120);
+    prompt.example = 'a'.repeat(extra);
+    remaining -= extra;
+  }
+  assert.equal(remaining,0,'fixture must reach the byte limit within the field length limits');
+  assert.equal(Buffer.byteLength(JSON.stringify({draft,revision:0})),maxRequestBytes);
+  assert.equal((await call('host/draft',{draft,revision:0},host,'PUT')).status,200);
+  draft[0].instruction += 'a';
+  const rejected = await call('host/draft',{draft,revision:1},host,'PUT');
+  assert.equal(rejected.status,413);
+  assert.equal(rejected.data.error,draftSizeMessage);
+  const stored = (await call('host',undefined,host)).data;
+  assert.equal(stored.revision,1);
+  assert.equal(stored.draft[0].instruction,'星'.repeat(100));
 });

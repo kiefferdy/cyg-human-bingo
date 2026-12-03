@@ -46,7 +46,7 @@ function ImageExport({images,onRetry}: {images: Blob[],onRetry: () => void}) {
   }
   return <div className="pl-export">
     <h3>Your {images.length > 1 ? 'images are' : 'image is'} ready</h3>
-    {images.length > 1 && <p>Your phone prepared a set of smaller images. Together they hold all your memories.</p>}
+    {images.length > 1 && <p>Your keepsake has {images.length} pages. Save each numbered image to keep every conversation.</p>}
     <div className="pl-actions">
       {canShare && <button className="btn" type="button" disabled={sharing} onClick={() => void share()}>Save or share {files.length > 1 ? 'images' : 'image'}</button>}
       {urls.map((url,i) => <a key={url} className={'btn'+(canShare ? ' secondary' : '')} download={files[i].name} href={url}>Download {urls.length > 1 ? 'page '+(i+1) : 'PNG'}</a>)}
@@ -82,7 +82,9 @@ export default function Gallery({album,albums,rows,unfinished,choose,back,action
     try {
       const blobs = await makeImages(album,rows);
       if (token === version.current) { setPreview({images:blobs,rows}); requestAnimationFrame(() => exportArea.current?.focus()); }
-    } catch { if (token === version.current) setError('Your phone could not create the image. Your memories are still listed below. Try again or take a screenshot.'); }
+    } catch (error) {
+      if (token === version.current) setError((error instanceof Error ? error.message : 'Your phone could not create the image.')+' Your conversations are still saved here.');
+    }
     finally { if (token === version.current) setBusy(false); }
   }
   const currentPreview = preview && preview.rows.length === rows.length && preview.rows.every((printed,i) => {

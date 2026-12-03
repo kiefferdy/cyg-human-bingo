@@ -1,12 +1,11 @@
 export type PrintEntry = {name: string, note: string, label: string, image?: HTMLImageElement};
-export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], artwork?: HTMLImageElement | null) {
+export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], artwork?: HTMLImageElement | null, pageNumber?: number) {
   const width = 1080;
   const heroHeight = 488;
   const firstRow = 588;
   const pad = 68;
   const nameX = 102;
   const noteX = 440;
-  const list = (Array.isArray(entries) ? entries : []).slice(0, 25);
   const context = canvas.getContext("2d");
   if (!context) throw new Error("The image could not be prepared.");
   const measure = context;
@@ -51,7 +50,7 @@ export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], a
     }
     return lines;
   }
-  const rows = list.map(entry => {
+  const rows = entries.map(entry => {
     const name = wrap(clean(entry?.name) || "A new friend", nameFont, noteX - nameX - 35, 5);
     const answer = clean(entry?.note);
     const label = clean(entry?.label);
@@ -213,6 +212,10 @@ export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], a
   line(pad,footerTop,width-pad,footerTop,"#9eaa98",1.5);
   write("Dec 12, 2026",pad,footerTop + 66,"italic 34px " + serif,ink);
   ctx.font = "27px " + sans;
+  if (pageNumber) {
+    const pageLabel = "Page " + pageNumber;
+    write(pageLabel,(width-ctx.measureText(pageLabel).width)/2,footerTop + 63,ctx.font,muted);
+  }
   const venue = "Makati Gospel Church";
   write(venue,width-pad-ctx.measureText(venue).width,footerTop + 63,ctx.font,ink);
   return canvas;

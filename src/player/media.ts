@@ -1,11 +1,11 @@
 import { drawKeepsake, type PrintEntry } from './draw';
 import type { Album, Memory } from './device';
 
-function imageAt(url: string): Promise<HTMLImageElement> {
+function imageAt(url: string, errorMessage = 'Your phone could not read that photo. Try another image.'): Promise<HTMLImageElement> {
   return new Promise((resolve,reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Your phone could not read that photo. Try another image.'));
+    image.onerror = () => reject(new Error(errorMessage));
     image.src = url;
   });
 }
@@ -47,7 +47,7 @@ export async function reducePhoto(file: File) {
 export async function makeImages(album: Album, memories: Memory[]): Promise<Blob[]> {
   const prompts = new Map(album.round.prompts.map(prompt => [prompt.id,prompt]));
   const artwork = await parol();
-  async function render(rows: Memory[]) {
+  async function render(rows: Memory[], pageNumber?: number) {
     const urls: string[] = [];
     const entries: PrintEntry[] = [];
     const canvas = document.createElement('canvas');
@@ -57,22 +57,31 @@ export async function makeImages(album: Album, memories: Memory[]): Promise<Blob
         if (row.photo) {
           const url = URL.createObjectURL(row.photo);
           urls.push(url);
-          try { entry.image = await imageAt(url); } catch { /* An unreadable photo still leaves a complete text memory. */ }
+          entry.image = await imageAt(url,'Your phone could not read the photo for '+row.partner+'. Replace or remove that photo and try again.');
         }
         entries.push(entry);
       }
-      drawKeepsake(canvas,entries,artwork);
+      drawKeepsake(canvas,entries,artwork,pageNumber);
       return await toBlob(canvas,'image/png');
     } finally {
       for (const url of urls) URL.revokeObjectURL(url);
       canvas.width = canvas.height = 1;
     }
   }
-  try { return [await render(memories)]; }
-  catch (error) {
-    if (memories.length <= 5) throw error;
-    const pages: Blob[] = [];
-    for (let i=0;i<memories.length;i+=5) pages.push(await render(memories.slice(i,i+5)));
-    return pages;
+  if (!memories.length) return [await render([])];
+  const pageSize = 25;
+  const smallerPageSize = 5;
+  const pages: Blob[] = [];
+  for (let start=0;start<memories.length;start+=pageSize) {
+    const rows = memories.slice(start,start+pageSize);
+    try {
+      pages.push(await render(rows,memories.length > pageSize ? pages.length+1 : undefined));
+    } catch (error) {
+      if (rows.length <= smallerPageSize) throw error;
+      for (let i=0;i<rows.length;i+=smallerPageSize) {
+        pages.push(await render(rows.slice(i,i+smallerPageSize),pages.length+1));
+      }
+    }
   }
+  return pages;
 }

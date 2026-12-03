@@ -1,4 +1,4 @@
-import { seedPrompts, validateDeck } from '../shared/domain';
+import { draftSizeMessage, maxRequestBytes, seedPrompts, validPromptId, validateDeck } from '../shared/domain';
 import type { Prompt, Round } from '../shared/domain';
 
 interface Env {
@@ -21,10 +21,8 @@ const PLAYER_COOKIE = '__Host-lightup-player';
 const HOST_COOKIE = '__Host-lightup-host';
 const PLAYER_TTL = 14 * 24 * 60 * 60;
 const HOST_TTL = 12 * 60 * 60;
-const MAX_BODY = 96 * 1024;
 const NOW = "(1000 * CAST(strftime('%s', 'now') AS INTEGER) + CAST(substr(strftime('%f', 'now'), 4, 3) AS INTEGER))";
 const LATEST = '(SELECT MAX(sequence) FROM rounds)';
-const seedIds = new Set(seedPrompts.map(p => p.id));
 const encoder = new TextEncoder();
 
 class GameError extends Error {
@@ -75,10 +73,11 @@ function intField(value: unknown, min: number, max: number, label: string): numb
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new GameError(400,'Invalid ' + label + '.');
   return value;
 }
-async function requestBody(request: Request): Promise<Record<string,unknown>> {
+async function requestBody(request: Request, path: string): Promise<Record<string,unknown>> {
   if (request.headers.get('origin') !== new URL(request.url).origin) throw new GameError(403,'Use the game’s own page for this action.');
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new GameError(415,'Send JSON for this action.');
-  if (Number(request.headers.get('content-length')) > MAX_BODY) throw new GameError(413,'This request is too large.');
+  const tooLarge = path === '/api/host/draft' ? draftSizeMessage : 'This request is too large.';
+  if (Number(request.headers.get('content-length')) > maxRequestBytes) throw new GameError(413,tooLarge);
   if (!request.body) throw new GameError(400,'Expected a JSON object.');
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -87,7 +86,7 @@ async function requestBody(request: Request): Promise<Record<string,unknown>> {
     const {done,value} = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BODY) { await reader.cancel(); throw new GameError(413,'This request is too large.'); }
+    if (size > maxRequestBytes) { await reader.cancel(); throw new GameError(413,tooLarge); }
     text += decoder.decode(value,{stream:true});
   }
   let data: unknown;
@@ -130,10 +129,10 @@ async function gameState(db: D1Database, player: Player|null) {
   return {round,player,claimed:rows.map(row => row.prompt_id),serverNow:Date.now()};
 }
 function safeDraft(input: unknown): Prompt[] {
-  if (!Array.isArray(input) || input.length !== seedIds.size) throw new GameError(422,'Keep all 25 prompt IDs in the draft.');
+  if (!Array.isArray(input)) throw new GameError(422,'The draft must be a list of prompts.');
   const seen = new Set<string>();
   return input.map(item => {
-    if (!isRecord(item) || typeof item.id !== 'string' || !seedIds.has(item.id) || seen.has(item.id)) throw new GameError(422,'Each of the 25 original prompt IDs must appear once.');
+    if (!isRecord(item) || typeof item.id !== 'string' || !validPromptId(item.id) || seen.has(item.id)) throw new GameError(422,'Each prompt needs its own valid ID.');
     seen.add(item.id);
     if (item.kind !== 'action' && item.kind !== 'partner' && item.kind !== 'shared') throw new GameError(422,'Unknown prompt type.');
     const kind = item.kind;
@@ -256,7 +255,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     await hostFor(request,db);
     return json(await hostState(db));
   }
-  const data = await requestBody(request);
+  const data = await requestBody(request,path);
   if (path === '/api/join') return join(request,db,data);
   if (path === '/api/claims') return claim(request,db,data);
   if (path === '/api/host/login') {

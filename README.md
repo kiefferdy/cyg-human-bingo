@@ -30,10 +30,11 @@ Open the printed local URL. Add `/host` to it and sign in with the value you set
 
 ## Edit the prompts
 
-1. Sign in at **Host desk** and go to **Prompts**. Select any square to edit its type, card title, player instructions, detail label and optional example.
-2. Check the player-square and keepsake previews. The detail label appears in both the answer field and the finished image. The move controls change the square's position.
-3. Choose **Save draft** whenever you like. Blank text or an unbalanced deck can be saved. Before starting, follow the links under **Deck needs attention** to fix outstanding issues. The target is 13 actions, six partner clues and six shared connections.
-4. Starting a round freezes the current saved card. Keep editing the next draft during play if needed. A later round starts with the new prompts and zero points. Previous keepsakes on each phone use their original wording.
+1. Open the prompt editor at **Host desk**. The starter card has 25 prompts. You can use any mix of actions, partner clues and shared clues, including a single category.
+2. Choose **Add prompt** to append a square, or select a square to edit its type, card title, player instructions, detail label and optional example. Check the player and keepsake previews. Use the arrows to move a prompt, or **Remove prompt** to take it off the next card.
+3. Choose **Save draft** to keep your work, even with an empty card or unfinished prompts. The save limit is 96 KiB for the whole draft request. If the editor flags the size, shorten some text or remove prompts and save again.
+4. To enable **Start round**, save at least one prompt and complete every prompt on the card. The confirmation shows how many squares each player will receive. Starting freezes that edition. You can prepare the next draft during play, and previous scores and keepsakes retain their original prompts.
+5. If two organizers edit at once, review the combined draft before saving it. Where both edits affect the same wording or order, or one organizer removes a prompt the other edited, choose which change to keep.
 
 ## Run the 20-minute game
 
@@ -69,7 +70,7 @@ Partner names, free-text answers and optional resized selfies stay on the player
 
 At cutoff, an unsubmitted conversation with both a partner nickname and an answer goes into the keepsake automatically and earns zero points. A name, an answer or a photo is enough to start a conversation. Players can return to **Finish your conversations** in the original round, fill in the missing details and choose **Save to keepsake**. Only finished entries appear in the PNG.
 
-Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Where the phone supports image sharing, use its share sheet. The browser also offers a PNG download. Older rounds are accessible in the keepsake round selector.
+Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Keepsakes with more than 25 finished conversations download as numbered PNG pages. Phones with limited memory may produce smaller pages. Where the phone supports image sharing, use its share sheet. Older rounds are accessible in the keepsake round selector.
 
 ## Verify the build
 

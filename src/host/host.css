@@ -49,7 +49,7 @@
 .host-editor-layout{display:grid;grid-template-columns:minmax(245px,.79fr) minmax(0,1.4fr);gap:1.1rem;align-items:start}
 .host-list-panel{min-width:0;overflow:hidden}
 .host-list-panel>.host-list-head{padding:1rem 1rem .45rem}
-.host-count,.host-balance{color:var(--host-muted);font-size:.8rem}
+.host-balance{color:var(--host-muted);font-size:.8rem}
 .host-shell .host-balance{padding:0 1rem .8rem}
 .host-list{list-style:none;margin:0;padding:0;overflow-y:auto;max-height:42rem;scrollbar-width:thin;border-top:1px solid var(--host-border)}
 .host-list li+li{border-top:1px solid #e6ded0}

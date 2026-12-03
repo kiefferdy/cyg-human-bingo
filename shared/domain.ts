@@ -28,7 +28,8 @@ export interface LeaderboardState { round: Omit<Round,'prompts'> | null; standin
 export const kindLabels: Record<PromptKind, string> = {
   action: 'Do this together', partner: 'Find someone · Partner clue', shared: 'Find someone · Shared connection',
 }
-export const targetCounts = { action: 13, partner: 6, shared: 6 } as const
+export const maxRequestBytes = 96 * 1024
+export const draftSizeMessage = 'This draft exceeds the 96 KiB save limit. Shorten the text or remove prompts before saving.'
 
 const actions = [
   ['Swap favorite movies', 'Swap favorite movies. What makes your partner’s pick worth watching?', 'Movie pick', 'Ratatouille — the kitchen scene!'],
@@ -73,20 +74,25 @@ const shared = prompts('shared','shared',connections)
 export const seedPrompts: Prompt[] = [
   ...partners.flatMap((_,i) => [action[i*2],partner[i],action[i*2+1],shared[i]]), action[12],
 ]
+
+const starterIds = new Set(seedPrompts.map(p => p.id))
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export function validPromptId(id: string) {
+  return starterIds.has(id) || uuid.test(id)
+}
+
 export function validateDeck(deck: Prompt[]): DeckIssue[] {
   const issues: DeckIssue[] = []
-  if (deck.length !== 25 || new Set(deck.map(p => p.id)).size !== 25) {
-    issues.push({id:null, message:'The card needs 25 distinct squares.'})
+  if (!deck.length) issues.push({id:null, message:'Add at least one prompt to start a round.'})
+  if (new Set(deck.map(p => p.id)).size !== deck.length || deck.some(p => !validPromptId(p.id))) {
+    issues.push({id:null, message:'Each prompt needs its own valid ID.'})
   }
   for (const p of deck) {
+    if (!Object.hasOwn(kindLabels,p.kind)) issues.push({id:p.id,message:'Choose a prompt type.'})
     for (const [key,label,max] of [['title','Card title',100],['instruction','What players do or ask',300],['detail','Detail to remember',80]] as const) {
       if (!p[key].trim() || p[key].length > max) issues.push({id:p.id, message:label + ' must be filled in and fit within ' + max + ' characters.'})
     }
     if (p.example.length > 120) issues.push({id:p.id,message:'Shorten the example to 120 characters.'})
-  }
-  for (const kind of Object.keys(targetCounts) as PromptKind[]) {
-    const count = deck.filter(p => p.kind === kind).length
-    if (count !== targetCounts[kind]) issues.push({id:null,message:kindLabels[kind] + ' needs ' + targetCounts[kind] + ' squares (currently ' + count + ').'})
   }
   return issues
 }

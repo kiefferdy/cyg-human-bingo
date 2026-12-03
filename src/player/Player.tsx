@@ -62,7 +62,7 @@ export default function Player() {
   const openKeepsake = () => showKeepsake(currentAlbum || archives[0]?.key || '');
   const remaining = (round?.endsAt ?? now)-now;
   const announcement = !player || lobby ? '' : locked ? 'Scoring has closed.' : remaining<=60_000 ? 'One minute or less remains.' : '';
-  const progress = !lobby && <RoundProgress points={claims.size} remaining={remaining} closed={locked}/>;
+  const progress = round && !lobby && <RoundProgress points={claims.size} total={round.prompts.length} remaining={remaining} closed={locked}/>;
   useEffect(() => {
     if (!newPoint || newPoint.album !== currentAlbum || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const tile = document.getElementById('pl-square-'+newPoint.promptId);
@@ -98,6 +98,9 @@ export default function Player() {
   </div>;
 
   const played = round?.phase === 'ended' || (!lobby && locked);
+  const prompts = round?.prompts ?? [];
+  const showFilters = prompts.some(p => p.kind === 'action') && prompts.some(p => p.kind !== 'action');
+  const activeFilter = showFilters ? filter : 'all';
   return <div className="wrap pl-layout">
     {warnings}
     {progress}
@@ -111,10 +114,10 @@ export default function Player() {
     {pending>0 && <p className="notice" role="status">{pending} {pending===1 ? 'point is' : 'points are'} waiting for confirmation.</p>}
     <div className="pl-board-bar"><div><span className="eyebrow">{lobby ? 'Before the round' : player.nickname}</span><h2 id="pl-board-heading" tabIndex={-1}>{lobby ? 'How to play' : 'Your squares'}</h2></div><button type="button" id="pl-keepsake-trigger" className={played ? 'btn' : 'btn secondary'} onClick={openKeepsake}>My keepsake</button></div>
     {lobby ? <ol className="pl-how"><li>Pick a square and introduce yourself to a partner.</li><li>Do the activity or find someone who fits the clue.</li><li>Enter their nickname and your answer for one point. A selfie is optional.</li></ol> :
-      <><div className="pl-filters" role="group" aria-label="Filter squares by type">
+      <>{showFilters && <div className="pl-filters" role="group" aria-label="Filter squares by type">
         {([['all','All'],['action','Actions'],['find','Find someone']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}
-      </div><div className="pl-grid">{round?.prompts.map((p,i)=>{
-        if (filter==='action' && p.kind!=='action' || filter==='find' && p.kind==='action') return null;
+      </div>}<div className="pl-grid">{prompts.map((p,i)=>{
+        if (activeFilter==='action' && p.kind!=='action' || activeFilter==='find' && p.kind==='action') return null;
         const record=device.memories[memoryKey(currentAlbum,p.id)];
         const done=claims.has(p.id);
         const state = done ? 'Complete' : record?.status==='pending' ? 'Sending' : record?.status==='local' ? 'Keepsake only' : record?.status==='unfinished' ? 'Finish conversation' : record && started(record) ? 'Draft' : '';

@@ -11,10 +11,11 @@ async function openLobby(host: Page) {
   await confirmDialog(host,'Open waiting room');
   await expect(host.getByRole('heading',{name:'Waiting room open'})).toBeVisible();
 }
-async function start(host: Page) {
+async function start(host: Page, promptCount: number) {
   await host.getByLabel('Round minutes').fill('15');
   await host.getByLabel('Prize places').fill('1');
   await host.getByRole('button',{name:'Start round',exact:true}).click();
+  await expect(host.getByRole('dialog')).toContainText(promptCount+' prompts');
   await confirmDialog(host,'Start round');
   await expect(host.getByRole('heading',{name:'Round in progress'})).toBeVisible();
 }
@@ -103,6 +104,7 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
   const suffix = randomUUID().slice(0,7);
   const alice = 'Alex '+suffix, bo = 'Bo '+suffix;
   const rehearsal = 'Trade a snack recommendation';
+  const extraPrompt = 'Invent a fellowship snack';
   const nextEdition = 'Plan a holiday merienda';
   const answerLabel = 'Snack we chose';
   const privatePartner = 'Private friend '+suffix;
@@ -156,26 +158,55 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await expect(host.locator('.host-memory')).toContainText('Banana cue');
       await host.getByRole('button',{name:'Move this prompt down'}).click();
       await expect(host.locator('.host-list>li').nth(1)).toContainText(rehearsal);
+      await host.getByRole('button',{name:'Add prompt',exact:true}).click();
+      await expect(title).toBeFocused();
+      await expect(host.getByLabel('Prompt type')).toHaveValue('action');
+      await title.fill(extraPrompt);
+      await host.getByLabel('Player instructions').fill('Invent a snack together. What would you call it?');
+      await host.getByLabel('Detail to remember').fill(answerLabel);
       await saveDraft(host);
-      await start(host);
-      await Promise.all([first,second].map(p => expect(p.locator('.pl-square')).toHaveCount(25,{timeout:12_000})));
+      await start(host,26);
+      await Promise.all([first,second].map(p => expect(p.locator('.pl-square')).toHaveCount(26,{timeout:12_000})));
       await expect(first.locator('.pl-square').nth(1)).toContainText(rehearsal);
+      await expect(second.locator('.pl-square').last()).toContainText(extraPrompt);
       await phoneFits(first);
       await phoneFits(second);
     });
     await test.step('score independent text and photo matches; restore a phone draft and a credited match', async () => {
-      await first.getByRole('button',{name:new RegExp(rehearsal)}).click();
+      await first.getByRole('button',{name:new RegExp(extraPrompt)}).click();
       await first.getByLabel('Partner’s nickname').fill(privatePartner);
       await first.getByLabel(answerLabel).fill(privateAnswer);
       await first.getByRole('button',{name:/Back to card/}).click();
       await first.reload();
-      await first.getByRole('button',{name:new RegExp(rehearsal)}).click();
+      await first.getByRole('button',{name:new RegExp(extraPrompt)}).click();
       await expect(first.getByLabel('Partner’s nickname')).toHaveValue(privatePartner);
       await expect(first.getByLabel(answerLabel)).toHaveValue(privateAnswer);
-      await submitClaim(first);
+      const progress = first.getByRole('group',{name:'Round progress'});
+      await expect(progress).toContainText('0 / 26');
+      const beforeClaim = await first.request.get('/api/game');
+      const payloads: unknown[] = [];
+      // A poll started before the claim can arrive on reconnect. Until the retry,
+      // replay that response so the client exercises its pending-claim path.
+      await first.route('**/api/game',route=>payloads.length<2 ? route.fulfill({response:beforeClaim}) : route.continue());
+      await first.route('**/api/claims',async route=>{
+        payloads.push(route.request().postDataJSON());
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        // The real Worker saved the first attempt, but its response never reached the phone.
+        if (payloads.length===1) return route.abort('internetdisconnected');
+        await route.fulfill({response});
+      });
+      const dropped = first.waitForEvent('requestfailed',request=>request.url().endsWith('/api/claims'));
+      await first.getByRole('button',{name:/^Claim 1 point/}).click();
+      await dropped;
+      await first.evaluate(()=>window.dispatchEvent(new Event('online')));
+      await expect(progress).toContainText('1 / 26',{timeout:22_000});
+      expect(payloads).toHaveLength(2);
+      expect(payloads[1]).toEqual(payloads[0]);
+      await first.unroute('**/api/game');
       await first.reload();
       await expect(first.locator('.pl-square.pl-done')).toHaveCount(1);
-      await second.getByRole('button',{name:new RegExp(rehearsal)}).click();
+      await second.getByRole('button',{name:new RegExp(extraPrompt)}).click();
       await second.getByLabel('Partner’s nickname').fill('Second private friend');
       await second.getByLabel(answerLabel).fill('Puto and cheese');
       await second.getByLabel('Choose an existing photo').setInputFiles(await photoFixture(second));
@@ -189,12 +220,19 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await expect(projector.locator('body')).not.toContainText(privateAnswer);
     });
     await test.step('preserve the playing deck, close a cutoff tie, and download both keepsakes', async () => {
+      await host.locator('.host-pick').filter({hasText:extraPrompt}).click();
+      await host.getByRole('button',{name:'Remove prompt',exact:true}).click();
+      await expect(host.getByRole('dialog')).toContainText(extraPrompt);
+      await confirmDialog(host,'Remove prompt');
+      await expect(host.locator('.host-pick[aria-current=true]')).toContainText(seedPrompts[24].title);
       await host.getByRole('button',{name:new RegExp(rehearsal)}).click();
       await host.getByLabel('Card title',{exact:true}).fill(nextEdition);
       await host.getByLabel('Detail to remember').fill('Holiday snack to share');
       await saveDraft(host);
       await first.reload();
       await expect(first.getByRole('button',{name:new RegExp(rehearsal)})).toBeVisible();
+      await expect(first.locator('.pl-square.pl-done')).toContainText(extraPrompt);
+      await expect(first.getByRole('group',{name:'Round progress'})).toContainText('1 / 26');
       await expect(first.getByRole('button',{name:new RegExp(nextEdition)})).toHaveCount(0);
       await end(host);
       await expect(first.getByRole('heading',{name:'Time’s up'})).toBeVisible({timeout:22_000});
@@ -214,9 +252,11 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
     });
     await test.step('the subsequent round starts with fresh scores and preserves the previous album', async () => {
       await openLobby(host);
-      await start(host);
+      await start(host,25);
       await first.reload();
       await expect(first.getByRole('button',{name:new RegExp(nextEdition)})).toBeVisible();
+      await expect(first.getByRole('button',{name:new RegExp(extraPrompt)})).toHaveCount(0);
+      await expect(first.getByRole('group',{name:'Round progress'})).toContainText('0 / 25');
       await expect(first.locator('.pl-square.pl-done')).toHaveCount(0);
       await first.getByRole('button',{name:/My keepsake/}).click();
       const rounds = first.getByLabel('Round',{exact:true});
