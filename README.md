@@ -49,17 +49,11 @@ The deployed player address is [cyg-human-bingo.mgc-cyg.workers.dev](https://cyg
 
 The **MGC CYG** Cloudflare account owns the production Worker named `cyg-human-bingo`. Its `DB` binding points to the event’s D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
 
-1. Install the locked dependencies with `npm ci` and sign in to the event’s Cloudflare account with `npx wrangler login`.
-2. Build, verify the deployment package, apply any pending migrations, and publish from the repository root.
+Pushes to `main` run the **Deploy production** GitHub Actions workflow. It installs the locked dependencies on Node 24, runs the tests, builds the app and deploys the Worker and its static assets. Set the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN` to a deployment token for this Worker in the **MGC CYG** account. Only the Wrangler deploy step receives the token. The account and database IDs are in `wrangler.jsonc`.
 
-   ```sh
-   npm test
-   npm run deploy:check
-   npm run db:remote
-   npm run deploy
-   ```
+If a release needs a D1 schema change, apply the migration separately before pushing code that depends on it. Use a migration compatible with the currently deployed version. From the repository root, run `npm ci`, sign in to **MGC CYG** with `npx wrangler login`, then run `npm run db:remote`. For a manual release, run `npm test`, `npm run deploy:check` and `npm run deploy` after signing in.
 
-3. Verify the player, host and projector pages at the production address. The projector QR points to the player page. On an event phone, scan it using the venue Wi-Fi.
+After a release, check the player, host and projector pages. Scan the projector QR code on an event phone using the venue Wi-Fi.
 
 The host password is stored as the encrypted Worker secret `HOST_SECRET`. To rotate it, run `npx wrangler secret put HOST_SECRET` and enter the new value at the prompt. Use a separate value in `.dev.vars` for local rehearsals. Prompt edits take effect through **Save draft** and starting a new round.
 
