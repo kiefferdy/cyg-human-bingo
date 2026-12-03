@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { kindLabels, targetCounts, validateDeck, type HostState, type Prompt, type Round } from "../../shared/domain";
+import { api, ApiError } from "../api";
+import { fieldNames, mergeDrafts, type EditableField } from "./merge";
+import "./host.css";
+
+type Notice = { text: string; error?: boolean };
+type Confirmation = "lobby" | "end" | "logout" | "replace" | "start" | null;
+const kinds = ["action", "partner", "shared"] as const;
+const limit = { title: 100, instruction: 300, detail: 80, example: 120 };
+const equal = (a: Prompt[], b: Prompt[]) => JSON.stringify(a) === JSON.stringify(b);
+const errorText = (e: unknown) => e instanceof Error ? e.message : "Something went wrong. Please try again.";
+function roundTitle(round: Round | null) {
+  if (!round) return "No round yet";
+  return { lobby: "Waiting room open", playing: "Round in progress", ended: "Round ended" }[round.phase];
+}
+function timeLeft(end: number | null, now: number) {
+  const seconds = Math.max(0, Math.ceil(((end ?? now) - now) / 1000));
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function OrganizerSignIn({ login, busy, notice }: {
+  login: (secret: string) => void; busy: boolean; notice: Notice | null;
+}) {
+  const [secret, setSecret] = useState("");
+  return <div className="wrap host-shell host-login">
+    <div className="host-header"><p className="eyebrow">CYG Fellowship</p><h1>Organizer sign-in</h1>
+      <p>Manage the round and edit the prompts for Light of the World Bingo.</p></div>
+    <form className="panel host-login-form" onSubmit={e => { e.preventDefault(); login(secret); }}>
+      <label className="field" htmlFor="host-key">Organizer password
+        <input id="host-key" type="password" name="password" autoComplete="current-password" required
+          value={secret} onChange={e => setSecret(e.target.value)} /></label>
+      {notice && <p className="notice" role="alert">{notice.text}</p>}
+      <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    </form>
+  </div>;
+}
+
+function FieldEditor({ prompt, update, disabled }: {
+  prompt: Prompt; update: (field: EditableField, value: string) => void; disabled: boolean;
+}) {
+  return <fieldset className="host-fields" disabled={disabled}>
+    <legend className="host-sr">Edit this prompt</legend>
+    <label className="field" htmlFor="host-kind">Prompt type
+      <select id="host-kind" value={prompt.kind} onChange={e => update("kind", e.target.value)}>
+        {kinds.map(k => <option key={k} value={k}>{kindLabels[k]}</option>)}</select></label>
+    {(["title", "instruction", "detail", "example"] as const).map(key => <label key={key} className="field" htmlFor={"host-" + key}>
+      {fieldNames[key]}{key === "example" && " (optional)"}
+      {key === "instruction" ? <textarea id={"host-" + key} value={prompt[key]} rows={3} maxLength={limit[key]}
+        placeholder="What should the two players do or ask?" onChange={e => update(key, e.target.value)} />
+        : <input id={"host-" + key} value={prompt[key]} maxLength={limit[key]}
+          placeholder={{ title: "Find a Mobile Legends player", detail: "Favorite hero", example: "Miya" }[key]}
+          onChange={e => update(key, e.target.value)} />}
+    </label>)}
+  </fieldset>;
+}
+
+function PromptPreview({ prompt }: { prompt: Prompt }) {
+  return <div className="host-previews">
+    <div><h4>Player tile preview</h4><div className={'host-tile-preview host-tone-' + prompt.kind}>
+      <span className="host-type">{kindLabels[prompt.kind]}</span><strong>{prompt.title || "Your card title"}</strong>
+    </div></div>
+    <div><h4>Keepsake preview</h4><div className="host-memory">
+      <strong>Bea</strong><span>{prompt.detail || "Detail to remember"}</span>
+      <em>{prompt.example || "Player’s answer"}</em>
+    </div></div>
+  </div>;
+}
+
+export default function Host() {
+  const [gate, setGate] = useState<"loading"|"locked"|"ready"|"failed">("loading");
+  const [base, setBase] = useState<HostState | null>(null);
+  const [draft, setDraft] = useState<Prompt[]>([]);
+  const [selected, setSelected] = useState("");
+  const [minutes, setMinutes] = useState("15");
+  const [prizes, setPrizes] = useState("3");
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const actionVersion = useRef(0);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirm, setConfirm] = useState<Confirmation>(null);
+  const [latest, setLatest] = useState<HostState | null>(null);
+  const [choices, setChoices] = useState<Record<string, "yours"|"saved">>({});
+  const [showIssues, setShowIssues] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const editTitle = useRef<HTMLHeadingElement>(null);
+  const confirmBox = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(true);
+  const dirty = !!base && !equal(draft, base.draft);
+  const prompt = draft.find(p => p.id === selected) ?? draft[0];
+  const issues = validateDeck(draft);
+  const round = base?.round ?? null;
+  const collision = latest && base ? mergeDrafts(base.draft, draft, latest.draft, choices) : null;
+  const adopt = useCallback((s: HostState) => {
+    setBase(s); setDraft(s.draft); setSelected(id => s.draft.some(p => p.id === id) ? id : s.draft[0]?.id ?? "");
+    setLatest(null); setChoices({}); setShowIssues(false); setGate("ready");
+  }, []);
+
+  const fetchInitial = useCallback(async () => {
+    setGate("loading"); setNotice(null);
+    try { const data = await api<HostState>("/api/host"); if (mounted.current) adopt(data); }
+    catch (e) {
+      if (!mounted.current) return;
+      if (e instanceof ApiError && e.status === 401) setGate("locked");
+      else { setGate("failed"); setNotice({ text: errorText(e), error: true }); }
+    }
+  }, [adopt]);
+  useEffect(() => {
+    mounted.current = true; void fetchInitial();
+    return () => { mounted.current = false; };
+  }, [fetchInitial]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  useEffect(() => {
+    if (!confirm || !confirmBox.current) return;
+    if (!confirmBox.current.open) confirmBox.current.showModal();
+  }, [confirm]);
+  useEffect(() => {
+    if (round?.phase !== "playing") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [round?.phase]);
+  // Refresh only round status. Another host's draft is reconciled explicitly when saving.
+  useEffect(() => {
+    if (gate !== "ready") return;
+    let active = true;
+    const refresh = async () => {
+      if (acting.current) return;
+      const version = actionVersion.current;
+      try {
+        const s = await api<HostState>("/api/host");
+        if (active && !acting.current && version === actionVersion.current) {
+          setBase(b => b && (b.round?.id !== s.round?.id || b.round?.phase !== s.round?.phase) ? { ...b, round: s.round } : b);
+        }
+      } catch { /* A manual action can be retried if connectivity drops. */ }
+    };
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [gate,base?.round?.id,base?.round?.phase]);
+
+  function focusCard(id: string | null) {
+    const target = id && draft.some(p => p.id === id) ? id : draft[0]?.id;
+    if (!target) return;
+    setSelected(target);
+    requestAnimationFrame(() => editTitle.current?.focus());
+  }
+  function update(field: EditableField, value: string) {
+    if (!prompt) return;
+    setDraft(old => old.map(p => p.id === prompt.id ? { ...p, [field]: value } : p));
+    setNotice(null);
+  }
+  async function run(fn: () => Promise<void>) {
+    if (acting.current) return;
+    acting.current = true; actionVersion.current += 1; setBusy(true); setNotice(null);
+    try { await fn(); }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setGate("locked"); setConfirm(null);
+        setNotice({ text: base ? "Your sign-in expired. Sign in again to continue with your edits." : "Check the organizer password and try again.", error: true });
+      } else if (e instanceof ApiError && e.status === 409 && base) {
+        try {
+          const s = await api<HostState>("/api/host");
+          setBase(b => b && { ...b, round: s.round }); setConfirm(null);
+          if (s.revision !== base.revision && dirty) {
+            setLatest(s); setChoices({});
+            setNotice({ text: "Another organizer saved changes. Review the drafts below to keep your work.", error: true });
+          } else {
+            if (!dirty) adopt(s);
+            setNotice({ text: "The organizer controls have changed. Check the current round and try again.", error: true });
+          }
+        } catch { setNotice({ text: "Could not load the latest revision. Your edits are still here. Try again.", error: true }); }
+      } else { setNotice({ text: errorText(e), error: true }); if (e instanceof ApiError && e.issues?.length) setShowIssues(true); }
+    } finally { acting.current = false; setBusy(false); }
+  }
+  async function login(secret: string) {
+    await run(async () => {
+      await api("/api/host/login", "POST", { secret });
+      const s = await api<HostState>("/api/host");
+      if (base && dirty) {
+        setGate("ready"); setBase({ ...base, round: s.round });
+        if (s.revision !== base.revision) { setLatest(s); setChoices({}); }
+      } else adopt(s);
+    });
+  }
+  function move(id: string, delta: number) {
+    const from = draft.findIndex(p => p.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= draft.length) return;
+    const next = [...draft];
+    [next[from], next[to]] = [next[to], next[from]];
+    setDraft(next); setNotice(null);
+  }
+  function save() {
+    if (!base || latest) return;
+    void run(async () => {
+      const s = await api<HostState>("/api/host/draft", "PUT", { draft, revision: base.revision });
+      adopt(s); setShowIssues(issues.length > 0);
+      setNotice({ text: issues.length ? "Draft saved. Finish the highlighted prompts before starting the round." : "Draft saved." });
+    });
+  }
+  function confirmAction(event: FormEvent) {
+    event.preventDefault();
+    if (confirm === "replace" && prompt) {
+      setDraft(d => d.map(p => p.id === prompt.id ? { ...p, title:"", instruction:"", detail:"", example:"" } : p));
+      setConfirm(null); setNotice(null);
+      requestAnimationFrame(() => document.getElementById("host-title")?.focus()); return;
+    }
+    void run(async () => {
+      if (!base) return;
+      if (confirm === "logout") {
+        await api("/api/host/logout","POST",{}); setBase(null); setDraft([]); setLatest(null); setChoices({}); setGate("locked");
+      } else if (confirm === "lobby" || confirm === "end") {
+        const s = await api<HostState>(confirm === "lobby" ? "/api/host/lobby" : "/api/host/end","POST", confirm === "end" ? { roundId:round?.id } : {});
+        if (dirty) setBase({ ...base, round: s.round }); else adopt(s);
+        setNotice({ text: confirm === "end" ? "Round ended." : "The waiting room is open." });
+      } else if (confirm === "start") {
+        if (dirty || latest) throw new Error("Save your prompt changes before starting.");
+        const s = await api<HostState>("/api/host/start","POST",{minutes:Number(minutes),prizes:Number(prizes),revision:base.revision});
+        adopt(s); setNow(Date.now()); setNotice({ text: "The round has started." });
+      }
+      setConfirm(null);
+    });
+  }
+
+  if (gate === "locked") return <OrganizerSignIn login={login} busy={busy} notice={notice}/>;
+  if (gate !== "ready" || !base) return <div className="wrap host-shell"><h1>Organizer desk</h1>
+    <p role="status">{notice?.text ?? "Loading organizer controls…"}</p>
+    {gate === "failed" && <button className="btn" onClick={() => void fetchInitial()}>Try again</button>}</div>;
+  const selectedIndex = prompt ? draft.indexOf(prompt) : -1;
+  const issuesHere = issues.filter(issue => issue.id === prompt?.id);
+  const counts = Object.fromEntries(kinds.map(kind => [kind, draft.filter(p => p.kind === kind).length]));
+  const settingsValid = /^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 60 &&
+    /^\d+$/.test(prizes) && Number(prizes) >= 1 && Number(prizes) <= 25;
+  const blockedEditing = busy || !!latest;
+  const confirmations = {
+    lobby: ["Open a new waiting room?", "Players can join as soon as the room opens. The timer starts when you start the round.", "Open waiting room"],
+    end: ["End this round now?", "Players will stop receiving points and the standings will be final.", "End round now"],
+    logout: ["Sign out?", dirty ? "Signing out discards your unsaved draft edits." : "You can sign in again with the organizer password.", "Sign out"],
+    replace: ["Replace this prompt?", "This clears the fields in this draft slot. The saved prompt stays available until you save the draft.", "Clear this slot"],
+    start: ["Start the round?", `Players will have ${minutes} minutes. The saved 25 prompts and ${prizes} prize places will be fixed for this round.`, "Start round"]
+  };
+
+  return <div className="wrap host-shell">
+    <header className="host-header"><div><p className="eyebrow">CYG Fellowship</p><h1>Organizer desk</h1></div>
+      <button className="btn quiet" disabled={busy} onClick={() => setConfirm("logout")}>Sign out</button></header>
+    {notice && !confirm && <p className={'notice host-notice' + (notice.error ? " host-error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <section className="panel host-round" aria-labelledby="host-round-title">
+      <div className="host-round-status"><p className="eyebrow">Round controls</p>
+        <h2 id="host-round-title">{roundTitle(round)}</h2>
+        {round?.phase === "playing" && <p className="host-clock"><span>{timeLeft(round.endsAt, now)}</span> remaining · {round.prizes} prize places</p>}
+        {round?.phase === "ended" && <p>The final standings and players’ keepsakes are available.</p>}
+        {(!round || round.phase === "lobby") && <p>{round ? "Let players join, then start when everyone is ready." : "Open the waiting room to let players join."}</p>}
+      </div>
+      <div className="host-round-controls">
+        {round?.phase === "lobby" ? <form onSubmit={e => { e.preventDefault(); if (settingsValid && !dirty && !latest && !issues.length) setConfirm("start"); }}>
+          <div className="host-setting-row">
+            <label className="field">Round minutes<input type="number" min="1" max="60" step="1" required value={minutes} disabled={busy} onChange={e => setMinutes(e.target.value)}/></label>
+            <label className="field">Prize places<input type="number" min="1" max="25" step="1" required value={prizes} disabled={busy} onChange={e => setPrizes(e.target.value)}/></label>
+          </div>
+          <button className="btn" disabled={busy || dirty || !!latest || !!issues.length || !settingsValid}>Start round</button>
+          {dirty && <small>Save your draft to start with these prompts.</small>}
+          {issues.length > 0 && <button type="button" className="host-review" onClick={() => {
+            setShowIssues(true); requestAnimationFrame(() => document.getElementById("host-validation")?.focus());
+          }}>Review {issues.length === 1 ? "1 deck issue" : issues.length + " deck issues"}</button>}
+        </form> : round?.phase === "playing" ? <button className="btn secondary" disabled={busy} onClick={() => setConfirm("end")}>End round early</button> :
+          <button className="btn" disabled={busy} onClick={() => setConfirm("lobby")}>{round ? "Open next waiting room" : "Open waiting room"}</button>}
+      </div>
+      <details className="host-guide"><summary>Host’s run of show</summary>
+        <ol><li><strong>2 min · Welcome.</strong> Show the join QR and act out one prompt with a volunteer.</li>
+        <li><strong>15 min · Mingle.</strong> Start the timer. Invite students to try a different prompt if they get stuck.</li>
+        <li><strong>3 min · Wrap up.</strong> Recognize the winners and give everyone a moment to save their keepsake.</li></ol></details>
+    </section>
+    <section className="host-editor" aria-labelledby="host-editor-title">
+      <div className="host-section-head"><div><p className="eyebrow">Next round</p><h2 id="host-editor-title">Prompt editor</h2>
+        <p>{round?.phase === "playing" ? "Edits apply to the next round. Players keep their current cards." : "Edit the 25 prompts players will use when you start the round."}</p></div>
+        <div className="host-save"><span className={'host-save-state' + (dirty ? " is-dirty" : "")}>{dirty ? "Unsaved changes" : "Draft saved"}</span>
+        <button className="btn" disabled={!dirty || busy || !!latest} onClick={save}>{busy ? "Working…" : "Save draft"}</button></div></div>
+    {collision && latest && <article className="panel host-conflict" aria-labelledby="host-conflict-heading">
+      <h3 id="host-conflict-heading">Review concurrent edits</h3>
+      <p>{collision.differences.length ? "Both drafts changed the same fields. Choose which version to keep for each." : "Your changes can be combined with the other organizer’s edits."}</p>
+      {collision.differences.map(d => <fieldset key={d.key}><legend>{d.name}</legend>
+        {(["yours","saved"] as const).map(side => <label key={side}><input type="radio" name={'host-choice-'+d.key}
+          checked={choices[d.key] === side} onChange={() => setChoices(prev => ({ ...prev, [d.key]:side }))}/>
+          <span><strong>{side === "yours" ? "Your draft" : "Latest saved"}</strong> {d[side] || "(empty)"}</span></label>)}</fieldset>)}
+      <button className="btn secondary" disabled={busy || collision.differences.some(d => !choices[d.key])} onClick={() => {
+        setBase(latest); setDraft(collision.draft); setLatest(null); setChoices({});
+        setNotice({ text: "Drafts combined. Review the result and save your draft." });
+      }}>Combine drafts</button></article>}
+    <div className="host-editor-layout">
+      <div className="panel host-list-panel"><div className="host-list-head"><h3>Deck order</h3>
+        <span className="host-count">{draft.length} prompts</span></div>
+        <p className="host-balance">{counts.action}/{targetCounts.action} actions · {counts.partner}/{targetCounts.partner} partner clues · {counts.shared}/{targetCounts.shared} shared clues</p>
+        <ol className="host-list">{draft.map((p,i) => <li key={p.id}>
+          <button type="button" aria-current={p.id===prompt?.id ? "true" : undefined}
+            className={'host-pick host-tone-'+p.kind} onClick={() => focusCard(p.id)}>
+            <span className="host-number">{String(i+1).padStart(2,"0")}</span>
+            <span className="host-pick-copy"><strong>{p.title || "Untitled prompt"}</strong><small>{kindLabels[p.kind]}</small></span>
+            {showIssues && issues.some(v => v.id===p.id) && <span className="host-invalid" aria-label="Needs attention">!</span>}
+          </button></li>)}</ol>
+      </div>
+      <div className="host-workbench">
+        {issues.length > 0 && <div id="host-validation" tabIndex={-1} className="notice host-validation"><strong>Deck needs attention</strong>
+          <ul>{issues.map((v,i) => {
+            if (v.id) return <li key={i}><button type="button" onClick={() => focusCard(v.id)}>
+              {v.message} · Edit prompt {draft.findIndex(p => p.id === v.id) + 1}</button></li>;
+            const extra = kinds.find(k => counts[k] > targetCounts[k]);
+            const change = extra && draft.find(p => p.kind === extra);
+            return <li key={i}>{v.message} {change && <button type="button" onClick={() => {
+              setSelected(change.id); requestAnimationFrame(() => document.getElementById("host-kind")?.focus());
+            }}>Review prompt types</button>}</li>;
+          })}</ul></div>}
+        {prompt && <article className="panel host-card-editor">
+          <div className="host-list-head"><p className="eyebrow">Prompt {selectedIndex+1} of {draft.length}</p>
+            <div className="host-move"><button type="button" title="Move this prompt up" aria-label="Move this prompt up" disabled={blockedEditing || selectedIndex === 0}
+              onClick={() => move(prompt.id,-1)}>↑</button><button type="button" title="Move this prompt down" aria-label="Move this prompt down" disabled={blockedEditing || selectedIndex === draft.length - 1} onClick={() => move(prompt.id,1)}>↓</button></div></div>
+          <h3 ref={editTitle} tabIndex={-1}>{prompt.title || "Untitled prompt"}</h3>
+          {showIssues && issuesHere.length > 0 && <p className="host-field-error" role="status">{issuesHere.map(v => v.message).join(" ")}</p>}
+          <FieldEditor prompt={prompt} update={update} disabled={blockedEditing}/>
+          <button className="btn quiet" disabled={blockedEditing} onClick={() => setConfirm("replace")}>Replace this prompt</button>
+          <PromptPreview prompt={prompt}/>
+        </article>}
+      </div>
+    </div></section>
+    {confirm && <dialog className="host-dialog" ref={confirmBox} onCancel={e => { if (busy) e.preventDefault(); else setConfirm(null); }} aria-labelledby="host-dialog-title">
+      <form onSubmit={confirmAction}><h2 id="host-dialog-title">{confirmations[confirm][0]}</h2><p>{confirmations[confirm][1]}</p>
+        {notice?.error && <p role="alert" className="notice host-error">{notice.text}</p>}
+        <div className="host-dialog-actions"><button type="button" autoFocus className="btn secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+          <button className="btn" disabled={busy}>{busy ? "Working…" : confirmations[confirm][2]}</button></div></form>
+    </dialog>}
+  </div>;
+}

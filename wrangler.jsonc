@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cyg-human-bingo",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cyg-human-bingo",
+      // Replace this local-only placeholder with the UUID returned by wrangler d1 create.
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

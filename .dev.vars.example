@@ -1,0 +1,2 @@
+# Set a long unique value for your local rehearsal; set production via wrangler secret put.
+HOST_SECRET=

@@ -1,0 +1,93 @@
+# Light Up Bingo
+
+A mobile human bingo game for Christian Youth Gen at Makati Gospel Church on December 12, 2026. Players meet people, collect points and save **People who lit up my night**, a personalized PNG with their conversations and optional selfies.
+
+Built with React, TypeScript, Vite, a Cloudflare Worker and D1. One deployment serves all three pages.
+
+| Page | Who uses it |
+| --- | --- |
+| `/` | Students join with a nickname, complete squares and save their keepsake. |
+| `/host` | The organizer signs in, edits prompts, opens the waiting room, sets prizes and controls scoring. |
+| `/leaderboard` | The projector shows a join QR code, countdown, standings and final results. The QR uses the current site's public address. |
+
+## Run a local rehearsal
+
+Use Node 22.13 or newer and npm. From the project directory:
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+```
+
+Set `HOST_SECRET` in `.dev.vars` to a long, private local password. Then run:
+
+```sh
+npm run db:local
+npm run dev
+```
+
+Open the printed local URL. Add `/host` to it and sign in with the value you set. Open the player page in two different browser profiles to simulate two students. A QR code that points to localhost works only on the laptop. Use the deployed HTTPS address for the venue rehearsal.
+
+## Edit the prompts
+
+1. Sign in at **Host desk** and go to **Prompts**. Select any square to edit its type, card title, player instructions, detail label and optional example.
+2. Check the player-square and keepsake previews. The detail label appears in both the answer field and the finished image. The move controls change the square's position.
+3. Choose **Save draft** whenever you like. Blank text or an unbalanced deck can be saved. Before starting, follow the links under **Deck needs attention** to fix outstanding issues. The target is 13 actions, six partner clues and six shared connections.
+4. Starting a round freezes the current saved card. Keep editing the next draft during play if needed. A later round starts with the new prompts and zero points. Previous keepsakes on each phone use their original wording.
+
+## Run the 20-minute game
+
+- **First 2 minutes.** Open the waiting room and project `/leaderboard`. Students scan the QR and choose a public nickname. Demo a match: “Swap favorite movies” → Bea → Ratatouille.
+- **Next 15 minutes.** Set the scoring duration and number of prize spots (defaults are 15 minutes and three prizes), then start. Each player can earn one point per prompt. Ask players to meet a different person for each square. Each pair can use the same conversation on its own two cards. A selfie is optional. The projector updates every five seconds.
+- **Last 3 minutes.** The server closes scoring at the deadline. If a tie spans the final prize cutoff, draw among the displayed names for the indicated number of spots. Ask everyone to open **My keepsake**, create the image and save it. They can still do this after the round ends.
+
+Before the event, try a complete round in the fellowship hall with the projector, an iPhone using Safari and an Android phone using Chrome. Test QR entry over venue Wi-Fi, a point earned on each phone, canceling and taking a selfie, refreshing, closing scoring and opening a downloaded keepsake in Photos or Gallery. After rehearsal, open a **new waiting room** for the event.
+
+## Deploy to your Cloudflare account
+
+1. Install the locked dependencies with `npm ci`. Sign in using `npx wrangler login`.
+2. Create the production database with `npx wrangler d1 create cyg-human-bingo`. In `wrangler.jsonc`, replace the example `database_id` with the returned UUID. Keep the binding named `DB`.
+3. Run the following commands from the repo. The first applies migrations to the **remote** database. The last publishes the Worker and its static assets.
+
+   ```sh
+   npm run db:remote
+   npm run deploy:check
+   npm run deploy
+   ```
+
+4. Run `npx wrangler secret put HOST_SECRET` and enter a long production host password at the prompt. Host sign-in is unavailable until the secret is set. Keep `.dev.vars` for local use only.
+5. Open the HTTPS address printed by Wrangler. Verify that `/host` signs in, that the public projector opens, and that its QR resolves to the player page on an actual phone. Use this verified URL on event signage.
+
+For later releases, retain the same D1 binding and run remote migrations before deploying. Prompt changes use the host editor and require only **Save draft**. Closing scoring leaves the keepsakes available. Keep the site reachable through dinner so students can save theirs.
+
+Cloudflare documents the underlying setup in its [React and Vite guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/) and [D1 migration guide](https://developers.cloudflare.com/d1/reference/migrations/).
+
+## Data and scoring
+
+D1 stores deck revisions, round snapshots, public nicknames, hashed session credentials and accepted prompt IDs. The server checks the round and deadline in the same database operation that awards a point. Repeated claims return the original result, including a retry after closing time.
+
+Partner names, free-text answers and optional resized selfies stay on the player's device in IndexedDB. Point requests send the round and prompt IDs and the two required field lengths. This is a trust-based icebreaker. The server verifies a claim's timing and uniqueness. A point appears as confirmed when the server accepts it. If the connection drops, the phone retains the entry for retry. A conversation that reaches the server too late can still appear on the keepsake.
+
+Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Where the phone supports image sharing, use its share sheet; the browser also offers a PNG download. Older rounds are accessible in the keepsake round selector.
+
+## Verify the build
+
+```sh
+npm test
+npm run deploy:check
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser rehearsal needs `HOST_SECRET` in the local `.dev.vars`. It runs a dedicated local server on port 4178 and migrates a temporary database, separate from the development and event databases. For an existing Chromium-based browser, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable.
+
+The tests cover draft validation, competing draft edits, frozen rounds, duplicate claims, deadlines, cutoff ties, independent phones, photo persistence and PNG generation. Deployment dry-run packages the actual Worker and browser assets without publishing them.
+
+The [parol illustration](public/parol.webp) was created for this event using the built-in ImageGen tool and optimized as a transparent WebP.
+
+<details>
+<summary>Artwork prompt</summary>
+
+Create one isolated high-end dimensional Filipino Christmas parol lantern game asset, front-three-quarter view. A single five-point star, delicately folded translucent dyed capiz-like tissue paper facets held by a very fine bamboo frame, warm golden center lit from within with burnt orange and marigold facets, tiny details of deep plum edging, two graceful amber and russet fringed paper tassels on the lower left and right star points. A short narrow hanging cord on top. Genuine transparent background, entirely cut out. Softly polished studio product art, tactile paper grain, excellent depth, soft self-lit edges, beautiful warm focal piece, no background shadow box. Center subject, no text, no logo, no human, no extra objects. Frame entire star and tassels with a little breathing room for mobile game hero. Designed to sit against rich midnight teal.
+
+</details>
