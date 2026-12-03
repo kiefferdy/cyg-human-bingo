@@ -45,9 +45,9 @@ Before the event, try a complete round in the fellowship hall with the projector
 
 ## Production and future releases
 
-The deployed player address is [cyg-human-bingo.mgc-cyg.workers.dev](https://cyg-human-bingo.mgc-cyg.workers.dev/). Organizers use the [host desk](https://cyg-human-bingo.mgc-cyg.workers.dev/host). Open the [live leaderboard](https://cyg-human-bingo.mgc-cyg.workers.dev/leaderboard) on the projector.
+The deployed player address is [human-bingo.mgc-cyg.workers.dev](https://human-bingo.mgc-cyg.workers.dev/). Organizers use the [host desk](https://human-bingo.mgc-cyg.workers.dev/host). Open the [live leaderboard](https://human-bingo.mgc-cyg.workers.dev/leaderboard) on the projector.
 
-The **MGC CYG** Cloudflare account owns the production Worker named `cyg-human-bingo`. Its `DB` binding points to the event’s D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
+The **MGC CYG** Cloudflare account owns the production Worker named `human-bingo`. Its `DB` binding points to the `cyg-human-bingo` D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
 
 Pushes to `main` run the **Deploy production** GitHub Actions workflow. It installs the locked dependencies on Node 24, runs the tests, builds the app and deploys the Worker and its static assets. Set the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN` to a deployment token for this Worker in the **MGC CYG** account. Only the Wrangler deploy step receives the token. The account and database IDs are in `wrangler.jsonc`.
 

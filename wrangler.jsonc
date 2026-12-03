@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "cyg-human-bingo",
+  "name": "human-bingo",
   "account_id": "ed403205cbce5a6ba9270832d9a8e53a",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
