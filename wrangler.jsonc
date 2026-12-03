@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "cyg-human-bingo",
+  "account_id": "ed403205cbce5a6ba9270832d9a8e53a",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
   "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
@@ -8,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "cyg-human-bingo",
-      "database_id": "c006974b-6732-4c3e-b2bb-1ff871a92d15",
+      "database_id": "007f610a-f184-40d5-a376-ad9a156ca251",
       "migrations_dir": "migrations"
     }
   ]

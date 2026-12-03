@@ -45,9 +45,9 @@ Before the event, try a complete round in the fellowship hall with the projector
 
 ## Production and future releases
 
-The deployed player address is [cyg-human-bingo.mcis2gud.workers.dev](https://cyg-human-bingo.mcis2gud.workers.dev/). Organizers use the [host desk](https://cyg-human-bingo.mcis2gud.workers.dev/host). Open the [live leaderboard](https://cyg-human-bingo.mcis2gud.workers.dev/leaderboard) on the projector.
+The deployed player address is [cyg-human-bingo.mgc-cyg.workers.dev](https://cyg-human-bingo.mgc-cyg.workers.dev/). Organizers use the [host desk](https://cyg-human-bingo.mgc-cyg.workers.dev/host). Open the [live leaderboard](https://cyg-human-bingo.mgc-cyg.workers.dev/leaderboard) on the projector.
 
-The production Worker is named `cyg-human-bingo`. Its `DB` binding points to the event’s D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
+The **MGC CYG** Cloudflare account owns the production Worker named `cyg-human-bingo`. Its `DB` binding points to the event’s D1 database in Asia Pacific. Migration `0001_game.sql` is recorded in D1. The initial release was published through the dashboard with the static files bundled into the Worker. For future releases, Wrangler serves the same build through Cloudflare’s static assets service at the same address.
 
 1. Install the locked dependencies with `npm ci` and sign in to the event’s Cloudflare account with `npx wrangler login`.
 2. Build, verify the deployment package, apply any pending migrations, and publish from the repository root.
@@ -63,7 +63,7 @@ The production Worker is named `cyg-human-bingo`. Its `DB` binding points to the
 
 The host password is stored as the encrypted Worker secret `HOST_SECRET`. To rotate it, run `npx wrangler secret put HOST_SECRET` and enter the new value at the prompt. Use a separate value in `.dev.vars` for local rehearsals. Prompt edits take effect through **Save draft** and starting a new round.
 
-For a separate Cloudflare account, create a D1 database using `npx wrangler d1 create cyg-human-bingo`, replace the database UUID in `wrangler.jsonc`, then follow the build, migration, deployment and secret steps above. Keep the site available after scoring closes so students can download their keepsakes.
+For a separate Cloudflare account, create a D1 database using `npx wrangler d1 create cyg-human-bingo`, replace both the Cloudflare account ID and the database UUID in `wrangler.jsonc`, then follow the build, migration, deployment and secret steps above. Keep the site available after scoring closes so students can download their keepsakes.
 
 Cloudflare documents the setup in its [React and Vite guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/) and [D1 migration guide](https://developers.cloudflare.com/d1/reference/migrations/).
 
