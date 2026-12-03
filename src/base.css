@@ -1,4 +1,4 @@
-:root{font-family:"Barlow","Avenir Next","Segoe UI",system-ui,sans-serif;color:#163633;background:#f9f5ea;font-synthesis:none;line-height:1.5;--ink:#102c2b;--paper:#fff9ec;--amber:#ffbe65;--plum:#582e49;--muted:#516561;--line:#d9d7c8;--edge:var(--line);--surface:#fffcf3;--gold:#c57628}
+:root{font-family:"Barlow","Avenir Next","Segoe UI",system-ui,sans-serif;color:#163633;background:#f9f5ea;font-synthesis:none;line-height:1.5;--ink:#102c2b;--paper:#fff9ec;--amber:#ffbe65;--plum:#582e49;--muted:#516561;--line:#d9d7c8;--edge:var(--line);--field-border:#707e73;--surface:#fffcf3;--gold:#c57628}
 *{box-sizing:border-box}
 body{margin:0;min-width:280px}
 button,input,textarea,select{font:inherit}
@@ -38,7 +38,7 @@ h2{font-size:clamp(1.7rem,3vw,2.5rem);letter-spacing:-.045em}
 .btn.quiet{background:transparent;border-color:transparent;color:var(--ink);text-decoration:underline;text-underline-offset:.2em}
 .btn:hover:not(:disabled){filter:brightness(1.09)}
 .panel{padding:clamp(16px,3vw,30px);background:var(--surface);border:1px solid var(--line);border-radius:16px}
-input:not([type=file]):not([type=checkbox]),select,textarea{display:block;min-width:0;max-width:100%;min-height:44px;border:1px solid #9da99f;border-radius:8px;background:#fffdf7;color:var(--ink);padding:.55rem .75rem}
+input:not([type=file]):not([type=checkbox]),select,textarea{display:block;min-width:0;max-width:100%;min-height:44px;border:1px solid var(--field-border);border-radius:8px;background:#fffdf7;color:var(--ink);padding:.55rem .75rem}
 textarea{resize:vertical}
 .field{display:grid;gap:.3rem;font-size:.93rem;font-weight:600}
 .field input,.field select,.field textarea{width:100%;font-size:1rem;font-weight:400}

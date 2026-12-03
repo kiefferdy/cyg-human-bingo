@@ -25,7 +25,7 @@ function OrganizerSignIn({ login, busy, notice }: {
   const [secret, setSecret] = useState("");
   return <div className="wrap host-shell host-login">
     <div className="host-header"><p className="eyebrow">CYG Fellowship</p><h1>Organizer sign-in</h1>
-      <p>Manage the round and edit the prompts for Light of the World Bingo.</p></div>
+      <p>Manage the round and edit the prompts for Light Up Bingo.</p></div>
     <form className="panel host-login-form" onSubmit={e => { e.preventDefault(); login(secret); }}>
       <label className="field" htmlFor="host-key">Organizer password
         <input id="host-key" type="password" name="password" autoComplete="current-password" required
@@ -237,7 +237,7 @@ export default function Host() {
     /^\d+$/.test(prizes) && Number(prizes) >= 1 && Number(prizes) <= 25;
   const blockedEditing = busy || !!latest;
   const confirmations = {
-    lobby: ["Open a new waiting room?", "Players can join as soon as the room opens. The timer starts when you start the round.", "Open waiting room"],
+    lobby: ["Open a new waiting room?", "Players can already join. Open the waiting room to prepare the round, then choose Start round to begin scoring.", "Open waiting room"],
     end: ["End this round now?", "Players will stop receiving points and the standings will be final.", "End round now"],
     logout: ["Sign out?", dirty ? "Signing out discards your unsaved draft edits." : "You can sign in again with the organizer password.", "Sign out"],
     replace: ["Replace this prompt?", "This clears the fields in this draft slot. The saved prompt stays available until you save the draft.", "Clear this slot"],
@@ -253,7 +253,7 @@ export default function Host() {
         <h2 id="host-round-title">{roundTitle(round)}</h2>
         {round?.phase === "playing" && <p className="host-clock"><span>{timeLeft(round.endsAt, now)}</span> remaining · {round.prizes} prize places</p>}
         {round?.phase === "ended" && <p>The final standings and players’ keepsakes are available.</p>}
-        {(!round || round.phase === "lobby") && <p>{round ? "Let players join, then start when everyone is ready." : "Open the waiting room to let players join."}</p>}
+        {(!round || round.phase === "lobby") && <p>{round ? "Players can join now. Choose Start round when everyone is ready to score." : "Players can join now. Open the waiting room to prepare the card and timer. Choose Start round to begin scoring."}</p>}
       </div>
       <div className="host-round-controls">
         {round?.phase === "lobby" ? <form onSubmit={e => { e.preventDefault(); if (settingsValid && !dirty && !latest && !issues.length) setConfirm("start"); }}>
@@ -270,9 +270,9 @@ export default function Host() {
           <button className="btn" disabled={busy} onClick={() => setConfirm("lobby")}>{round ? "Open next waiting room" : "Open waiting room"}</button>}
       </div>
       <details className="host-guide"><summary>Host’s run of show</summary>
-        <ol><li><strong>2 min · Welcome.</strong> Show the join QR and act out one prompt with a volunteer.</li>
+        <ol><li><strong>2 min · Host-led welcome.</strong> Show the join QR and act out one prompt with a volunteer.</li>
         <li><strong>15 min · Mingle.</strong> Start the timer. Invite students to try a different prompt if they get stuck.</li>
-        <li><strong>3 min · Wrap up.</strong> Recognize the winners and give everyone a moment to save their keepsake.</li></ol></details>
+        <li><strong>3 min · Host-led wrap-up.</strong> Recognize the winners and give everyone a moment to finish and save their keepsake.</li></ol></details>
     </section>
     <section className="host-editor" aria-labelledby="host-editor-title">
       <div className="host-section-head"><div><p className="eyebrow">Next round</p><h2 id="host-editor-title">Prompt editor</h2>

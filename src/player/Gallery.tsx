@@ -1,19 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Prompt } from '../../shared/domain';
 import { type Album, type Memory } from './device';
+import ConversationForm, { type MemoryActions, savedLocally } from './ConversationForm';
 import { makeImages } from './media';
 import PhotoField, { useImageUrl } from './PhotoField';
 
-function MemoryRow({row,label,onUpdate}: {row: Memory; label: string; onUpdate: (entry:Memory) => void}) {
+function MemoryRow({row,label,choosePhoto}: {row: Memory; label: string; choosePhoto: MemoryActions['choosePhoto']}) {
   const [editing,setEditing] = useState(false);
   const url = useImageUrl(row.photo);
   return <li className="pl-memory">
     <div className="pl-memory-row">
       {url ? <img src={url} alt="" className="pl-thumb"/> : <span className="pl-spark" aria-hidden="true">✦</span>}
-      <div><strong>{row.partner}</strong><small>{label}</small><p>{row.answer}</p></div>
+      <div><strong>{row.partner}</strong><small>{label}</small><p>{row.answer}</p>{row.status==='local' && <small className="pl-claim-state">{savedLocally}</small>}{row.status==='pending' && <small>Waiting for point confirmation</small>}</div>
       <button type="button" className="pl-link" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done' : row.photo ? 'Edit photo' : 'Add photo'}</button>
     </div>
-    {editing && <PhotoField photo={row.photo} onChange={photo => onUpdate({...row,photo})}/>}
+    {editing && <PhotoField photo={row.photo} onChoose={file => choosePhoto(row,file)}/>}
   </li>;
+}
+
+function UnfinishedRow({prompt,row,actions}: {prompt:Prompt; row:Memory; actions:MemoryActions}) {
+  const [expanded,setExpanded] = useState(false);
+  return <details name="unfinished-conversation" onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary>{prompt.title}</summary>
+    {expanded && <><p>{prompt.instruction}</p>
+      <ConversationForm prompt={prompt} row={row} playing={false} actions={actions}/></>}
+  </details>;
 }
 
 function ImageExport({images,onRetry}: {images: Blob[],onRetry: () => void}) {
@@ -50,18 +61,18 @@ function ImageExport({images,onRetry}: {images: Blob[],onRetry: () => void}) {
 export function albumDate(album: Album) {
   return new Intl.DateTimeFormat('en-PH',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}).format(new Date(album.round.startsAt || album.when));
 }
-export default function Gallery({album,albums,rows,choose,back,onUpdate,onErase}: {
-  album: Album | undefined; albums: Album[]; rows: Memory[]; choose: (key:string) => void; back: () => void;
-  onUpdate: (entry:Memory) => void; onErase: (album:Album) => Promise<void>;
+export default function Gallery({album,albums,rows,unfinished,choose,back,actions,onErase}: {
+  album: Album | undefined; albums: Album[]; rows: Memory[]; unfinished: Memory[]; choose: (key:string) => void; back: () => void;
+  actions: MemoryActions; onErase: (album:Album) => Promise<void>;
 }) {
-  const [images,setImages] = useState<Blob[] | null>(null);
+  const [preview,setPreview] = useState<{images:Blob[]; rows:Memory[]} | null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [deleting,setDeleting] = useState(false);
   const version = useRef(0);
   const exportArea = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    version.current++; setImages(null); setError(''); setBusy(false); setDeleting(false);
+    version.current++; setPreview(null); setError(''); setBusy(false); setDeleting(false);
     return () => { version.current++; };
   },[album?.key]);
   async function prepare() {
@@ -70,29 +81,37 @@ export default function Gallery({album,albums,rows,choose,back,onUpdate,onErase}
     setBusy(true); setError('');
     try {
       const blobs = await makeImages(album,rows);
-      if (token === version.current) { setImages(blobs); requestAnimationFrame(() => exportArea.current?.focus()); }
+      if (token === version.current) { setPreview({images:blobs,rows}); requestAnimationFrame(() => exportArea.current?.focus()); }
     } catch { if (token === version.current) setError('Your phone could not create the image. Your memories are still listed below. Try again or take a screenshot.'); }
     finally { if (token === version.current) setBusy(false); }
   }
-  function changePhoto(row: Memory) {
-    ++version.current; setImages(null); setBusy(false); onUpdate(row);
-  }
+  const currentPreview = preview && preview.rows.length === rows.length && preview.rows.every((printed,i) => {
+    const row = rows[i];
+    return printed.key===row.key && printed.partner===row.partner && printed.answer===row.answer && printed.photo===row.photo;
+  });
   return <div className="wrap pl-layout">
     <button type="button" className="pl-back" onClick={back}>Back to game</button>
     <header className="pl-gallery-cover">
-      <div><span className="eyebrow">My keepsake</span><h1>People who<br/><em>lit up my night</em></h1></div>
+      <div><span className="eyebrow">My keepsake</span><h1 tabIndex={-1}>People who<br/><em>lit up my night</em></h1></div>
       <img alt="" src="/parol.webp"/>
     </header>
     {albums.length > 1 && <label className="field">Round<select aria-label="Round" value={album?.key || ''} onChange={e => choose(e.target.value)}>{albums.map((a,i) => <option key={a.key} value={a.key}>{albumDate(a)} · {a.nickname} · Round {albums.length-i}</option>)}</select></label>}
     <section className="pl-gallery-actions">
-      <div><h2>{rows.length ? rows.length+' '+(rows.length === 1 ? 'conversation' : 'conversations') : 'Your conversations'}</h2><p>{rows.length ? 'Names, answers and the photos you chose, saved on this device.' : 'Complete a conversation to add the first memory to your card.'}</p></div>
+      <div><h2>{rows.length ? rows.length+' '+(rows.length === 1 ? 'conversation' : 'conversations') : 'Your conversations'}</h2><p>{rows.length ? 'Names, answers and the photos you chose, saved on this device.' : unfinished.length ? 'Finish a conversation below to include it in your image.' : 'Complete a conversation to add the first memory to your card.'}</p></div>
       {rows.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void prepare()}>{busy ? 'Preparing image…' : 'Create keepsake image'}</button>}
     </section>
     {error && <p role="alert" className="notice">{error}</p>}
-    {images && <div ref={exportArea} tabIndex={-1}><ImageExport images={images} onRetry={() => setImages(null)}/></div>}
-    {album && <ul className="pl-memories">{rows.map(row => <MemoryRow key={row.key} row={row} label={album.round.prompts.find(p=>p.id===row.promptId)?.detail || ''} onUpdate={changePhoto}/>)}</ul>}
-    {album && rows.length>0 && <div className="pl-delete">
-      {deleting ? <><p>Clear these names, answers and photos from this phone? Your score and any images you downloaded will stay.</p><div className="pl-actions"><button type="button" className="btn secondary" onClick={async () => { try { await onErase(album); ++version.current; setImages(null); setBusy(false); setDeleting(false); } catch { setError('Could not clear device storage. Try again.'); } }}>Clear this keepsake</button><button type="button" className="pl-link" onClick={() => setDeleting(false)}>Cancel</button></div></> : <button type="button" className="pl-link" onClick={() => setDeleting(true)}>Clear this keepsake from device</button>}
+    {currentPreview && <div ref={exportArea} tabIndex={-1}><ImageExport images={preview.images} onRetry={() => setPreview(null)}/></div>}
+    {album && <ul className="pl-memories">{rows.map(row => <MemoryRow key={row.key} row={row} label={album.round.prompts.find(p=>p.id===row.promptId)?.detail || ''} choosePhoto={actions.choosePhoto}/>)}</ul>}
+    {album && unfinished.length>0 && <section className="pl-unfinished" aria-labelledby="pl-unfinished-title">
+      <h2 id="pl-unfinished-title">Finish your conversations</h2>
+      {unfinished.map(row => {
+        const prompt = album.round.prompts.find(p=>p.id===row.promptId);
+        return prompt && <UnfinishedRow key={row.key} prompt={prompt} row={row} actions={actions}/>;
+      })}
+    </section>}
+    {album && (rows.length>0 || unfinished.length>0) && <div className="pl-delete">
+      {deleting ? <><p>Clear these names, answers and photos from this phone? Your score and any images you downloaded will stay.</p><div className="pl-actions"><button type="button" className="btn secondary" onClick={async () => { try { await onErase(album); ++version.current; setPreview(null); setBusy(false); setDeleting(false); } catch { setError('Could not clear device storage. Try again.'); } }}>Clear this keepsake</button><button type="button" className="pl-link" onClick={() => setDeleting(false)}>Cancel</button></div></> : <button type="button" className="pl-link" onClick={() => setDeleting(true)}>Clear this keepsake from device</button>}
     </div>}
   </div>;
 }

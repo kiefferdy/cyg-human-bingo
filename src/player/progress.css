@@ -1,0 +1,30 @@
+.pl-progress {
+  position: sticky;
+  top: max(env(safe-area-inset-top), var(--keyboard-pan, 0px));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .45rem clamp(12px, 2vw, 22px);
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid #547066;
+  border-radius: 10px;
+  font-size: .875rem;
+  line-height: 1.4;
+  box-shadow: 0 2px 6px #102c2b24;
+}
+.pl-progress span { display: inline-flex; align-items: baseline; gap: .45rem; }
+.pl-progress strong { font-variant-numeric: tabular-nums; font-size: 1.125rem; }
+.pl-progress small { font-size: .8rem; font-weight: 500; }
+.pl-progress .pl-last-minute { color: #ffcd7f; }
+.pl-layout :is(.pl-square, .pl-detail input, .pl-detail h1) { scroll-margin-block-start: 4rem; }
+.pl-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -35,11 +35,6 @@
 .pl-how li+li{border-left:1px solid #c6cbbd}
 .pl-score{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;padding:clamp(20px,3vw,40px);background:#102c2b;color:#fff9ec}
 .pl-score h1{font-size:clamp(2.3rem,5vw,4.1rem);margin:.25rem 0 .35rem}
-.pl-score dl{display:flex;gap:clamp(18px,3vw,45px);margin:0}
-.pl-score dt{font-size:.78rem;color:#ead9b5;letter-spacing:.065em;text-transform:uppercase}
-.pl-score dd{font:500 clamp(1.65rem,3vw,2.7rem)/1.25 Georgia,serif;margin:0;font-variant-numeric:tabular-nums}
-.pl-score dd small{font:400 .8rem/1 sans-serif;color:#ead9b5}
-.pl-score dd.pl-final-nick{font-size:1.45rem;max-width:14ch;overflow-wrap:anywhere}
 .pl-board-bar{margin-top:clamp(23px,4vw,40px)}
 .pl-board-bar .eyebrow{color:#68583d}
 .pl-board-bar h2{margin:.16rem 0}
@@ -88,7 +83,14 @@
 .pl-export>*+*{margin-top:.7rem}
 .pl-export-img{width:min(100%,440px);height:auto;display:block;margin-inline:auto;border:1px solid #d1d4c7}
 .pl-delete{margin-top:1.2rem;color:#684146}
-@media(max-width:720px){.pl-landing{grid-template-columns:1fr}.pl-landing-art{min-height:220px}.pl-landing-title{min-height:220px;gap:30px}.pl-landing-art>img{width:39%;height:118%;right:5%;top:-4%}.pl-landing-copy{gap:1.15rem}.pl-score{align-items:flex-start}.pl-score dl{gap:16px}.pl-score p{font-size:.92rem}.pl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-square{min-height:112px}.pl-how li{padding:.8rem}.pl-lobby img{width:34%;right:0}}
-@media(max-width:490px){.pl-layout{padding-block:18px}.pl-landing-art{min-height:194px}.pl-landing-title{min-height:194px}.pl-landing-title .eyebrow{font-size:.66rem;max-width:58%}.pl-landing-art>img{right:0;width:39%;height:104%}.pl-landing-copy{padding:20px}.pl-lobby{padding:20px;min-height:210px}.pl-how{grid-template-columns:1fr}.pl-how li,.pl-how li+li{border:0;border-bottom:1px solid #e0e1d4;display:flex;gap:.85rem}.pl-score{display:block}.pl-score dl{border-top:1px solid #80938a7a;padding-top:.7rem;margin-top:.85rem;gap:2.2rem}.pl-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.pl-square{min-height:98px}.pl-gallery-actions{align-items:flex-start}.pl-memory-row .pl-link{font-size:.85rem}.pl-gallery-cover{min-height:150px}.pl-back{min-height:44px}.pl-file{font-size:.85rem}.pl-fine,.pl-photo>p{font-size:.85rem}}
+@media(max-width:720px){.pl-landing{grid-template-columns:1fr}.pl-landing-art{min-height:220px}.pl-landing-title{min-height:220px;gap:30px}.pl-landing-art>img{width:39%;height:118%;right:5%;top:-4%}.pl-landing-copy{gap:1.15rem}.pl-score{align-items:flex-start}.pl-score p{font-size:.92rem}.pl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-square{min-height:112px}.pl-how li{padding:.8rem}.pl-lobby img{width:34%;right:0}}
+@media(max-width:490px){.pl-layout{padding-block:18px}.pl-landing-art{min-height:194px}.pl-landing-title{min-height:194px}.pl-landing-title .eyebrow{font-size:.66rem;max-width:58%}.pl-landing-art>img{right:0;width:39%;height:104%}.pl-landing-copy{padding:20px}.pl-lobby{padding:20px;min-height:210px}.pl-how{grid-template-columns:1fr}.pl-how li,.pl-how li+li{border:0;border-bottom:1px solid #e0e1d4;display:flex;gap:.85rem}.pl-score{display:block}.pl-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.pl-square{min-height:98px}.pl-gallery-actions{align-items:flex-start}.pl-memory-row .pl-link{font-size:.85rem}.pl-gallery-cover{min-height:150px}.pl-back{min-height:44px}.pl-file{font-size:.85rem}.pl-fine,.pl-photo>p{font-size:.85rem}}
 
 .pl-filters{display:flex;align-items:center;gap:.3rem;flex-wrap:wrap}.pl-filters button{border:1px solid transparent;background:transparent;border-radius:999px;min-height:44px;padding:.4rem .9rem;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}.pl-filters button[aria-pressed=true]{background:var(--ink);color:var(--paper,#fff9ec)}.pl-filters button:not([aria-pressed=true]):hover{border-color:#acb6a3}.pl-filters+.pl-grid{margin-top:.6rem}
+
+.pl-unfinished h2{margin-bottom:.7rem}
+.pl-unfinished details{border-block-end:1px solid #c6cbbd}
+.pl-unfinished summary{cursor:pointer;min-height:44px;padding:.85rem 0;font-weight:650}
+.pl-unfinished details[open]{padding-bottom:1.25rem}
+.pl-unfinished details>p,.pl-unfinished .pl-form{max-width:42rem}
+.pl-unfinished details>p{line-height:1.45}

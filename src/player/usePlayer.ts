@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { reducePhoto } from './media';
 import type { GameState } from '../../shared/domain';
 import { api, ApiError } from '../api';
-import { type Album, type Device, type Memory, albumKey, blankDevice, eraseAlbum, readDevice, writeDevice } from './device';
+import { type Album, type Device, type Memory, albumKey, blankDevice, closeDraft, eraseAlbum, hasText, readDevice, started, writeDevice } from './device';
 
 export function usePlayer() {
   const [device,setDevice] = useState<Device>(blankDevice);
@@ -13,6 +14,7 @@ export function usePlayer() {
   const [clockOffset,setClockOffset] = useState(0);
   const [newPoint,setNewPoint] = useState<{album:string,promptId:string}|null>(null);
   const mounted = useRef(false);
+  const offset = useRef(0);
   const requestVersion = useRef(0);
   const inPoll = useRef(false);
   const inFlight = useRef(new Set<string>());
@@ -28,6 +30,75 @@ export function usePlayer() {
     change({...current.current, memories:{...current.current.memories,[entry.key]:entry}});
     return persist('memories',entry);
   }
+  function albumClosed(key: string) {
+    const device = current.current;
+    const round = device.albums[key]?.round;
+    if (!round) return false;
+    return round.phase === 'ended' || device.last?.round?.phase === 'ended'
+      || (device.last !== null && round.id !== device.last.round?.id)
+      || (round.endsAt !== null && Date.now() + offset.current >= round.endsAt);
+  }
+
+  function finishClosedDrafts() {
+    for (const entry of Object.values(current.current.memories)) {
+      if (entry.status !== 'draft' || !albumClosed(entry.album)) continue;
+      const next = closeDraft(entry);
+      if (next !== entry) void updateMemory(next);
+    }
+  }
+
+  function editText(row: Memory, fields: Partial<Pick<Memory, 'partner' | 'answer'>>) {
+    if (!current.current.albums[row.album]) return;
+    const saved = current.current.memories[row.key] || row;
+    const closed = albumClosed(saved.album);
+    const entry = closed ? closeDraft(saved) : saved;
+    if (entry.status !== 'unfinished' && (entry.status !== 'draft' || closed)) return;
+    void updateMemory({...entry, ...fields});
+  }
+
+  function saveKeepsake(row: Memory) {
+    const entry = current.current.memories[row.key];
+    if (entry?.status !== 'unfinished' || !hasText(entry)) return;
+    void updateMemory({...entry,partner:entry.partner.trim(),answer:entry.answer.trim(),status:'local'});
+  }
+
+  async function preparePhoto(key: string, file: File, previous: Blob | null) {
+    let photo: Blob | null = previous;
+    try {
+      photo = await reducePhoto(file);
+    } finally {
+      // A replacement, removal or album deletion takes precedence over a late decoder.
+      const latest = current.current.memories[key];
+      if (latest?.photo === file) {
+        const next = {...latest,photo};
+        if (!started(next) && next.status === 'unfinished') next.status = 'draft';
+        await updateMemory(albumClosed(next.album) ? closeDraft(next) : next);
+      }
+    }
+  }
+
+  async function choosePhoto(row: Memory, file: File | null) {
+    if (!current.current.albums[row.album]) return;
+    const currentRow = current.current.memories[row.key] || row;
+    const closed = albumClosed(row.album);
+    if (closed && currentRow.status === 'draft' && !started(currentRow)) return;
+    const next = {...(closed ? closeDraft(currentRow) : currentRow),photo:file};
+    // Stage the original on-device before decoding. Refresh or a changed round cannot lose it.
+    await updateMemory(next);
+    if (file) await preparePhoto(row.key,file,currentRow.photo);
+  }
+
+  const round = device.last?.round;
+  useEffect(() => {
+    if (!ready) return;
+    finishClosedDrafts();
+    if (round?.phase !== 'playing' || round.endsAt === null) return;
+    const ms = round.endsAt - Date.now() - offset.current;
+    if (ms <= 0) return;
+    const timer = window.setTimeout(finishClosedDrafts,ms + 1);
+    return () => clearTimeout(timer);
+  },[ready,round?.id,round?.phase,round?.endsAt,clockOffset]);
+
   async function send(entry: Memory) {
     if (inFlight.current.has(entry.key) || !mounted.current) return;
     const album = current.current.albums[entry.album];
@@ -48,13 +119,15 @@ export function usePlayer() {
         await updateMemory({...latest,status:'local'});
         if (mounted.current) setMessage('Scoring closed before this point arrived. The conversation is in your keepsake.');
       } else if (e instanceof ApiError && e.status === 400) {
-        await updateMemory({...latest,status:'draft'});
+        const draft: Memory = {...latest,status:'draft'};
+        await updateMemory(albumClosed(draft.album) ? closeDraft(draft) : draft);
         if (mounted.current) setMessage(e.message);
       } else if (mounted.current) { setConnected(false); }
     } finally { inFlight.current.delete(entry.key); }
   }
   function applyGame(game: GameState) {
-    setClockOffset(game.serverNow-Date.now());
+    offset.current = game.serverNow-Date.now();
+    setClockOffset(offset.current);
     let albums = current.current.albums;
     const key = game.round && game.player ? albumKey(game.round.id,game.player.id) : null;
     if (key && game.player && game.round) {
@@ -68,7 +141,7 @@ export function usePlayer() {
     const previous = current.current.last;
     change({...current.current,last:game,albums});
     if (!previous || JSON.stringify({...previous,serverNow:0}) !== JSON.stringify({...game,serverNow:0})) {
-      void persist('meta',{key:'last',value:game});
+      void persist('meta',{key:'last',value:game,clockOffset:offset.current});
     }
     const claimed = new Set(game.claimed);
     for (const row of Object.values(current.current.memories)) {
@@ -102,20 +175,31 @@ export function usePlayer() {
     }
   }
   async function claim(row: Memory) {
-    const pending: Memory = {...row,partner:row.partner.trim(),answer:row.answer.trim(),status:'pending',when:Date.now()};
+    if (albumClosed(row.album)) { finishClosedDrafts(); return; }
+    const latest = current.current.memories[row.key];
+    if (!latest || latest.status !== 'draft' || !hasText(latest)) return;
+    const pending: Memory = {...latest,partner:latest.partner.trim(),answer:latest.answer.trim(),status:'pending',when:Date.now()};
     await updateMemory(pending);
     void send(pending);
   }
   async function clearAlbum(album: Album) {
-    const keys = Object.values(current.current.memories).filter(row=>row.album===album.key).map(row=>row.key);
-    await eraseAlbum(album.key,keys);
-    const memories = {...current.current.memories};
-    for (const key of keys) delete memories[key];
-    const albums = {...current.current.albums};
-    const game=current.current.last;
-    if (game?.round?.id===album.round.id && game?.player?.id===album.playerId) await persist('albums',album);
-    else delete albums[album.key];
-    change({...current.current,memories,albums});
+    const before = current.current;
+    const removed = Object.values(before.memories).filter(row=>row.album===album.key);
+    const keepAlbum = before.last?.round?.id===album.round.id && before.last.player?.id===album.playerId;
+    const albums = {...before.albums};
+    const memories = {...before.memories};
+    if (!keepAlbum) delete albums[album.key];
+    for (const row of removed) delete memories[row.key];
+    // Forget the entries before decoding or point acknowledgments can write them back.
+    change({...before,albums,memories});
+    try {
+      await eraseAlbum(album.key,removed.map(row=>row.key),keepAlbum);
+    } catch (error) {
+      const latest = current.current;
+      const restored = Object.fromEntries(removed.map(row=>[row.key,row]));
+      change({...latest,albums:{[album.key]:album,...latest.albums},memories:{...restored,...latest.memories}});
+      throw error;
+    }
   }
   useEffect(() => {
     mounted.current = true;
@@ -135,7 +219,16 @@ export function usePlayer() {
       try {
         const stored = await readDevice();
         if (active) {
+          offset.current = stored.clockOffset || 0;
+          setClockOffset(offset.current);
           change(stored);
+          for (const entry of Object.values(stored.memories)) {
+            if (entry.photo instanceof File) {
+              void preparePhoto(entry.key,entry.photo,null).catch(() => {
+                if (mounted.current) setMessage('A saved photo could not be opened. You can choose another.');
+              });
+            }
+          }
           if (stored.last || Object.keys(stored.albums).length) setReady(true);
         }
       } catch { if (active) setStorageProblem(true); }
@@ -153,5 +246,5 @@ export function usePlayer() {
       document.removeEventListener('visibilitychange',recheck);
     };
   },[]);
-  return { device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,updateMemory,clearAlbum,refresh,newPoint };
+  return { device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,editText,saveKeepsake,choosePhoto,clearAlbum,refresh,newPoint };
 }

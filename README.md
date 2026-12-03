@@ -37,9 +37,9 @@ Open the printed local URL. Add `/host` to it and sign in with the value you set
 
 ## Run the 20-minute game
 
-- **First 2 minutes.** Open the waiting room and project `/leaderboard`. Students scan the QR and choose a public nickname. Demo a match: “Swap favorite movies” → Bea → Ratatouille.
+- **First 2 minutes.** Project `/leaderboard` and select **Enter full screen**. Students can scan the QR and join immediately. Open the waiting room to prepare the round and demonstrate a match using “Swap favorite movies”, Bea and Ratatouille.
 - **Next 15 minutes.** Set the scoring duration and number of prize spots (defaults are 15 minutes and three prizes), then start. Each player can earn one point per prompt. Ask players to meet a different person for each square. Each pair can use the same conversation on its own two cards. A selfie is optional. The projector updates every five seconds.
-- **Last 3 minutes.** The server closes scoring at the deadline. If a tie spans the final prize cutoff, draw among the displayed names for the indicated number of spots. Ask everyone to open **My keepsake**, create the image and save it. They can still do this after the round ends.
+- **Last 3 minutes.** The server closes scoring at the deadline. Use **Next** if the prize results span multiple pages. If a tie spans the final prize cutoff, draw among the players marked for the remaining spots. Ask everyone to open **My keepsake**, finish any conversations they started and save their image.
 
 Before the event, try a complete round in the fellowship hall with the projector, an iPhone using Safari and an Android phone using Chrome. Test QR entry over venue Wi-Fi, a point earned on each phone, canceling and taking a selfie, refreshing, closing scoring and opening a downloaded keepsake in Photos or Gallery. After rehearsal, open a **new waiting room** for the event.
 
@@ -67,7 +67,9 @@ D1 stores deck revisions, round snapshots, public nicknames, hashed session cred
 
 Partner names, free-text answers and optional resized selfies stay on the player's device in IndexedDB. Point requests send the round and prompt IDs and the two required field lengths. This is a trust-based icebreaker. The server verifies a claim's timing and uniqueness. A point appears as confirmed when the server accepts it. If the connection drops, the phone retains the entry for retry. A conversation that reaches the server too late can still appear on the keepsake.
 
-Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Where the phone supports image sharing, use its share sheet; the browser also offers a PNG download. Older rounds are accessible in the keepsake round selector.
+At cutoff, an unsubmitted conversation with both a partner nickname and an answer goes into the keepsake automatically and earns zero points. A name, an answer or a photo is enough to start a conversation. Players can return to **Finish your conversations** in the original round, fill in the missing details and choose **Save to keepsake**. Only finished entries appear in the PNG.
+
+Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Where the phone supports image sharing, use its share sheet. The browser also offers a PNG download. Older rounds are accessible in the keepsake round selector.
 
 ## Verify the build
 

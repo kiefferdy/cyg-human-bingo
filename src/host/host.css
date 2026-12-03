@@ -18,7 +18,7 @@
 .host-shell .panel{border:1px solid var(--host-border);border-radius:16px;background:var(--host-card);box-shadow:none}
 .host-shell .field{display:flex;flex-direction:column;gap:.32rem;font-size:.87rem;font-weight:650;margin:0}
 .host-shell :is(input,select,textarea):not([type=radio]){
-  background:#fffefa;color:var(--host-ink);border:1px solid #aaac9e;border-radius:7px;
+  background:#fffefa;color:var(--host-ink);border:1px solid var(--field-border);border-radius:7px;
   width:100%;min-height:42px;padding:.63rem .74rem;font-size:1rem;font-weight:400;line-height:1.4;
 }
 .host-shell textarea{resize:vertical}

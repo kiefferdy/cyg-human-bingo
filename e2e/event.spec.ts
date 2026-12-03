@@ -200,8 +200,8 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await expect(first.getByRole('heading',{name:'Time’s up'})).toBeVisible({timeout:22_000});
       await expect(first.locator('.pl-square:not(.pl-done)').first()).toBeDisabled();
       await expect(projector.getByText('Draw for 1 remaining prize',{exact:true})).toBeVisible({timeout:12_000});
-      await expect(projector.locator('.stage-draw')).toContainText(alice);
-      await expect(projector.locator('.stage-draw')).toContainText(bo);
+      await expect(projector.getByRole('row').filter({hasText:alice})).toContainText('Tied for draw');
+      await expect(projector.getByRole('row').filter({hasText:bo})).toContainText('Tied for draw');
       await expect(projector.locator('.stage-winner')).toHaveCount(0);
       const projection = await projector.request.get('/api/leaderboard');
       const snapshot = await projection.json() as {round:Round;standings:{score:number;nickname:string;rank:number}[]};

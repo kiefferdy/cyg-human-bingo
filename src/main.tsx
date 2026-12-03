@@ -13,14 +13,21 @@ document.title = title + ' · Christian Youth Gen'
 
 function App() {
   return <div className={isProjector ? 'app projector-shell' : 'app'}>
-    <a className="skip" href="#main">Skip to content</a>
+    <a className="skip" href="#main" onClick={event => {
+      if (path !== '/' || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
+      // A skip within the player screen should keep its Back destination.
+      event.preventDefault()
+      const main = document.getElementById('main')
+      main?.focus({preventScroll:true})
+      main?.scrollIntoView({block:'start'})
+    }}>Skip to content</a>
     <header className="mast"><div className="mast-inner">
       <a className="brand" href="/" aria-label="Christian Youth Gen, player home">
         <img src="/star.svg" alt="" width="38" height="38"/><span className="brand-type"><b>CYG</b><span>Christian Youth Gen</span></span>
       </a>
       <span className="event-date">12 December 2026</span>
     </div></header>
-    <main id="main"><Suspense fallback={<p className="wrap loading" role="status">Opening {title.toLowerCase()}…</p>}>
+    <main id="main" tabIndex={-1}><Suspense fallback={<p className="wrap loading" role="status">Opening {title.toLowerCase()}…</p>}>
       {isProjector ? <Projector/> : isHost ? <Host/> : path === '/' ? <Player/> : <div className="wrap panel"><h1>Page not found</h1><a className="btn" href="/">Open the player card</a></div>}
     </Suspense></main>
     <footer className="site-foot"><div><span>Makati Gospel Church <span aria-hidden="true">·</span> HS &amp; College</span>
