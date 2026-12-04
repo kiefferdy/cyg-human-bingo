@@ -153,11 +153,20 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await host.getByLabel('Player instructions').fill('Which snack would you both like to share?');
       await host.getByLabel('Detail to remember').fill(answerLabel);
       await host.getByLabel(/Example answer/).fill('Banana cue');
-      await expect(host.locator('.host-tile-preview')).toContainText(rehearsal);
       await expect(host.locator('.host-memory')).toContainText(answerLabel);
       await expect(host.locator('.host-memory')).toContainText('Banana cue');
-      await host.getByRole('button',{name:'Move this prompt down'}).click();
+      await host.getByRole('button',{name:'Actions for '+rehearsal,exact:true}).click();
+      await host.getByRole('menuitem',{name:'Move to position…'}).click();
+      await host.getByLabel('New position').fill('2');
+      await confirmDialog(host,'Move prompt');
       await expect(host.locator('.host-list>li').nth(1)).toContainText(rehearsal);
+      await host.getByRole('button',{name:'Preview player card'}).click();
+      const preview = host.frameLocator('iframe[title="Participant card"]');
+      await expect(preview.locator('.pl-square').nth(1)).toContainText(rehearsal);
+      await preview.locator('.pl-square').nth(1).click();
+      await expect(preview.getByText('Which snack would you both like to share?')).toBeVisible();
+      await host.getByRole('button',{name:'Close preview'}).click();
+      expect((await api()).draft[0].title).toBe('');
       await host.getByRole('button',{name:'Add prompt',exact:true}).click();
       await expect(title).toBeFocused();
       await expect(host.getByLabel('Prompt type')).toHaveValue('action');
@@ -209,6 +218,7 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await second.getByRole('button',{name:new RegExp(extraPrompt)}).click();
       await second.getByLabel('Partner’s nickname').fill('Second private friend');
       await second.getByLabel(answerLabel).fill('Puto and cheese');
+      await second.getByRole('button',{name:'Add optional selfie'}).click();
       await second.getByLabel('Choose an existing photo').setInputFiles(await photoFixture(second));
       await expect(second.getByAltText('Your selected keepsake photo')).toBeVisible();
       await submitClaim(second);
@@ -221,11 +231,12 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
     });
     await test.step('preserve the playing deck, close a cutoff tie, and download both keepsakes', async () => {
       await host.locator('.host-pick').filter({hasText:extraPrompt}).click();
-      await host.getByRole('button',{name:'Remove prompt',exact:true}).click();
+      await host.getByRole('button',{name:'Actions for '+extraPrompt,exact:true}).click();
+      await host.getByRole('menuitem',{name:'Remove from draft'}).click();
       await expect(host.getByRole('dialog')).toContainText(extraPrompt);
       await confirmDialog(host,'Remove prompt');
       await expect(host.locator('.host-pick[aria-current=true]')).toContainText(seedPrompts[24].title);
-      await host.getByRole('button',{name:new RegExp(rehearsal)}).click();
+      await host.locator('.host-pick').filter({hasText:rehearsal}).click();
       await host.getByLabel('Card title',{exact:true}).fill(nextEdition);
       await host.getByLabel('Detail to remember').fill('Holiday snack to share');
       await saveDraft(host);

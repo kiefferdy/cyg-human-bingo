@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { Prompt, PromptKind } from '../../shared/domain';
 import { type Memory, currentRoundAlbum, hasText, memoryKey, newMemory, started } from './device';
 import Gallery from './Gallery';
-import ConversationForm, { type MemoryActions } from './ConversationForm';
+import type { MemoryActions } from './ConversationForm';
+import { PlayerCard, PromptDetail } from './PlayerCard';
 import { usePlayer } from './usePlayer';
 import { usePlayerNavigation } from './usePlayerNavigation';
 import RoundProgress from './RoundProgress';
 import './player.css';
 import './progress.css';
 
-const kinds: Record<PromptKind,string> = {action:'Do it together',partner:'Partner clue',shared:'Shared connection'};
 function JoinCard({join}: {join: (name:string) => Promise<void>}) {
   const [name,setName] = useState('');
   const [error,setError] = useState('');
@@ -38,9 +37,9 @@ export default function Player() {
   const player = device.last?.player;
   const round = device.last?.round;
   const currentAlbum = currentRoundAlbum(device)?.key ?? '';
-  const {view,archive,setArchive,filter,setFilter,active,openPrompt,showKeepsake,backToBoard} = usePlayerNavigation(ready,currentAlbum,round?.prompts);
   const now = clock + clockOffset;
   const locked = !round || round.phase !== 'playing' || (round.endsAt !== null && now >= round.endsAt);
+  const {view,archive,setArchive,filter,setFilter,stillToDo,setStillToDo,active,openPrompt,showKeepsake,backToBoard} = usePlayerNavigation(ready,currentAlbum,round?.prompts,locked);
   const lobby = !currentAlbum;
   useEffect(() => {
     if (!round || round.phase !== 'playing') return;
@@ -59,7 +58,6 @@ export default function Player() {
   const actions: MemoryActions = {editText,choosePhoto,saveKeepsake};
   const currentRows = memories.filter(m=>m.album===currentAlbum);
   const claims = new Set([...(device.last?.claimed || []),...currentRows.filter(m=>m.status==='accepted').map(m=>m.promptId)]);
-  const pending = currentRows.filter(row=>row.status==='pending' && !claims.has(row.promptId)).length;
   const prompt = active?.album===currentAlbum ? round?.prompts.find(p=>p.id===active.promptId) : undefined;
   const openKeepsake = () => showKeepsake(currentAlbum || latestKeepsake?.key || '');
   const remaining = (round?.endsAt ?? now)-now;
@@ -86,7 +84,7 @@ export default function Player() {
   if (view==='keepsake') return <><div className="wrap pl-warnings">{warnings}</div><Gallery album={selected} albums={archives} rows={galleryRows} choose={setArchive} back={backToBoard} unfinished={unfinished} actions={actions} onErase={clearAlbum}/></>;
   if (prompt) {
     const row = device.memories[memoryKey(currentAlbum,prompt.id)] || newMemory(currentAlbum,prompt);
-    return <div className="wrap pl-layout">{warnings}{progress}<PromptForm key={row.key} prompt={prompt} row={row} closed={locked} claimed={claims.has(prompt.id)} onBack={backToBoard} actions={actions} onClaim={saveClaim}/></div>;
+    return <div className="wrap pl-layout">{warnings}{progress}<PromptDetail key={row.key} prompt={prompt} row={row} closed={locked} claimed={claims.has(prompt.id)} onBack={backToBoard} actions={actions} onClaim={saveClaim}/></div>;
   }
   if (!player) return <div className="wrap pl-layout">
     <section className="pl-landing">
@@ -99,47 +97,19 @@ export default function Player() {
     {latestKeepsake && <button id="pl-keepsake-trigger" className="pl-back" type="button" onClick={openKeepsake}>View keepsakes on this phone</button>}
   </div>;
 
-  const played = !lobby && locked;
-  const prompts = round?.prompts ?? [];
-  const showFilters = prompts.some(p => p.kind === 'action') && prompts.some(p => p.kind !== 'action');
-  const activeFilter = showFilters ? filter : 'all';
   return <div className="wrap pl-layout">
     {warnings}
     {progress}
-    {lobby ? <section className="pl-lobby">
+    {lobby ? <><section className="pl-lobby">
       <img src="/parol.webp" alt=""/>
       <div><span className="eyebrow">Game lobby</span><h1>You’re in,<br/><em>{player.nickname}.</em></h1><p>You’re checked in. Your card will open here when the host starts a round.</p>
       <button type="button" className="pl-link" onClick={()=>void refresh()}>Check for start</button></div>
-    </section> : <section className="pl-score">
-      <div><span className="eyebrow">{played ? 'Round complete' : 'Your game card'}</span><h1>{played ? 'Time’s up' : 'Light Up Bingo'}</h1><p>{played ? 'Your keepsake is ready to make.' : 'Choose a square and meet someone new.'}</p></div>
-    </section>}
-    {pending>0 && <p className="notice" role="status">{pending} {pending===1 ? 'point is' : 'points are'} waiting for confirmation.</p>}
-    <div className="pl-board-bar"><div><span className="eyebrow">{lobby ? 'Before the round' : player.nickname}</span><h2 id="pl-board-heading" tabIndex={-1}>{lobby ? 'How to play' : 'Your squares'}</h2></div>{(currentAlbum || latestKeepsake) && <button type="button" id="pl-keepsake-trigger" className={played ? 'btn' : 'btn secondary'} onClick={openKeepsake}>{lobby ? 'View latest keepsake' : 'My keepsake'}</button>}</div>
-    {lobby ? <ol className="pl-how"><li>Pick a square and introduce yourself to a partner.</li><li>Do the activity or find someone who fits the clue.</li><li>Enter their nickname and your answer for one point. A selfie is optional.</li></ol> :
-      <>{showFilters && <div className="pl-filters" role="group" aria-label="Filter squares by type">
-        {([['all','All'],['action','Actions'],['find','Find someone']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}
-      </div>}<div className="pl-grid">{prompts.map((p,i)=>{
-        if (activeFilter==='action' && p.kind!=='action' || activeFilter==='find' && p.kind==='action') return null;
-        const record=device.memories[memoryKey(currentAlbum,p.id)];
-        const done=claims.has(p.id);
-        const state = done ? 'Complete' : record?.status==='pending' ? 'Sending' : record?.status==='local' ? 'Keepsake only' : record?.status==='unfinished' ? 'Finish conversation' : record && started(record) ? 'Draft' : '';
-        return <button key={p.id} type="button" className={'pl-square pl-'+p.kind+(done ? ' pl-done' : '')} disabled={locked && !done && (!record || (!started(record) && record.status!=='unfinished'))} id={'pl-square-'+p.id} onClick={()=>openPrompt(p.id)}>
-          <span className="pl-square-meta"><span>{String(i+1).padStart(2,'0')}</span><span>{done ? '✓' : p.kind==='action' ? '✦' : p.kind==='partner' ? '◇' : '◎'}</span></span>
-          <strong>{p.title}</strong><small>{state || kinds[p.kind]}</small>
-        </button>;
-      })}</div></>}
-  </div>;
-}
-
-function PromptForm({prompt,row,closed,claimed,onBack,actions,onClaim}:{
-  prompt: Prompt; row: Memory; closed:boolean; claimed:boolean; onBack:()=>void; actions:MemoryActions; onClaim:(row:Memory)=>void;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{ heading.current?.focus(); },[]);
-  return <div className="pl-detail">
-    <button type="button" className="pl-back" onClick={onBack}>Back to card</button>
-    <header><span className="eyebrow">{kinds[prompt.kind]}</span><h1 ref={heading} tabIndex={-1}>{prompt.title}</h1><p>{prompt.instruction}</p></header>
-    {claimed && !started(row) ? <p className="notice">Your point is recorded. The private details for this square are unavailable on this device.</p> :
-      <ConversationForm prompt={prompt} row={row} playing={!closed} claimed={claimed} actions={actions} onClaim={onClaim}/>}
+    </section>
+    <div className="pl-board-bar"><div><span className="eyebrow">Before the round</span><h2 id="pl-board-heading" tabIndex={-1}>How to play</h2></div>
+      {latestKeepsake && <button type="button" id="pl-keepsake-trigger" className="btn secondary" onClick={openKeepsake}>View latest keepsake</button>}
+    </div>
+    <ol className="pl-how"><li>Pick a square and introduce yourself to a partner.</li><li>Do the activity or find someone who fits the clue.</li><li>Enter their nickname and your answer for one point. A selfie is optional.</li></ol></> :
+      <PlayerCard prompts={round?.prompts ?? []} nickname={player.nickname} closed={locked} rows={new Map(currentRows.map(row=>[row.promptId,row]))} claims={claims}
+        filter={filter} onFilter={setFilter} stillToDo={stillToDo} onStillToDo={setStillToDo} onOpen={openPrompt} onKeepsake={openKeepsake}/>}
   </div>;
 }

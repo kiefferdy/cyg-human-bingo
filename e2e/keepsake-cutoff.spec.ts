@@ -60,6 +60,7 @@ test('the buzzer keeps a complete unclaimed conversation and its processing phot
     ctx.fillStyle='#fa13ce'; ctx.fillRect(0,0,120,60);
     return canvas.toDataURL().split(',')[1];
   });
+  await page.getByRole('button',{name:'Add optional selfie'}).click();
   await page.getByLabel('Choose an existing photo').setInputFiles({name:'parol.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
   await page.waitForFunction(()=>'finishTestPhoto' in window);
   await expect(page.getByRole('button',{name:/Claim 1 point/})).toBeEnabled();

@@ -96,3 +96,10 @@
 .pl-unfinished details[open]{padding-bottom:1.25rem}
 .pl-unfinished details>p,.pl-unfinished .pl-form{max-width:42rem}
 .pl-unfinished details>p{line-height:1.45}
+.pl-filter-bar,.pl-conversation-actions{display:flex;align-items:center;gap:.4rem .8rem;flex-wrap:wrap}
+.pl-filter-bar+.pl-grid{margin-top:.65rem}
+.pl-remaining{font:inherit;font-weight:600;min-height:44px;border:1px solid #7b8b78;border-radius:8px;background:transparent;color:var(--ink);padding:.35rem .75rem}
+.pl-remaining[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.pl-empty{padding:1rem;border:1px solid #c6cbbd;border-radius:9px;background:var(--surface)}
+.pl-file:has(input:disabled){opacity:.58;cursor:default}
+@media(max-width:490px){.pl-filter-bar{gap:.3rem}.pl-filter-bar .pl-filters{gap:.12rem}.pl-filter-bar .pl-filters button,.pl-remaining{padding-inline:.45rem}}

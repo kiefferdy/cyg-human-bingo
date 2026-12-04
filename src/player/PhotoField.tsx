@@ -11,9 +11,10 @@ export function useImageUrl(blob: Blob | null) {
   return url;
 }
 
-export default function PhotoField({photo, onChoose}: {
+export default function PhotoField({photo, onChoose, disabled=false}: {
   photo: Blob | null;
   onChoose: (file: File | null) => Promise<void>;
+  disabled?: boolean;
 }) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -34,9 +35,9 @@ export default function PhotoField({photo, onChoose}: {
     <p>Ask first. If you both want a photo, it stays on this phone for your keepsake.</p>
     {url && <img className="pl-selfie" src={url} alt="Your selected keepsake photo" />}
     <div className="pl-photo-actions">
-      <label className="pl-file">{photo ? 'Retake selfie' : 'Take a selfie'}<input aria-label={photo ? 'Retake selfie' : 'Take a selfie'} type="file" accept="image/*" capture="user" disabled={busy} onChange={event => { void choose(event.target.files?.[0]); event.target.value=''; }}/></label>
-      <label className="pl-file">Choose photo<input aria-label="Choose an existing photo" type="file" accept="image/*" disabled={busy} onChange={event => { void choose(event.target.files?.[0]); event.target.value=''; }}/></label>
-      {photo && <button type="button" className="pl-link" disabled={busy} onClick={() => { setError(''); void onChoose(null); }}>Remove photo</button>}
+      <label className="pl-file">{photo ? 'Retake selfie' : 'Take a selfie'}<input aria-label={photo ? 'Retake selfie' : 'Take a selfie'} type="file" accept="image/*" capture="user" disabled={busy || disabled} onChange={event => { void choose(event.target.files?.[0]); event.target.value=''; }}/></label>
+      <label className="pl-file">Choose photo<input aria-label="Choose an existing photo" type="file" accept="image/*" disabled={busy || disabled} onChange={event => { void choose(event.target.files?.[0]); event.target.value=''; }}/></label>
+      {photo && <button type="button" className="pl-link" disabled={busy || disabled} onClick={() => { setError(''); void onChoose(null); }}>Remove photo</button>}
     </div>
     {busy && <p role="status">Preparing photo…</p>}
     {error && <p role="alert">{error}</p>}

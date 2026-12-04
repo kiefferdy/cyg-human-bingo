@@ -97,7 +97,7 @@ export default function Gallery({album,albums,rows,unfinished,choose,back,action
       <div><span className="eyebrow">My keepsake</span><h1 tabIndex={-1}>People who<br/><em>lit up my night</em></h1></div>
       <img alt="" src="/parol.webp"/>
     </header>
-    {albums.length > 1 && <label className="field">Round<select aria-label="Round" value={album?.key || ''} onChange={e => choose(e.target.value)}>{albums.map((a,i) => <option key={a.key} value={a.key}>{albumDate(a)} · {a.nickname} · Round {albums.length-i}</option>)}</select></label>}
+    {albums.length > 1 && <label className="field">Round<select className="inset-select" aria-label="Round" value={album?.key || ''} onChange={e => choose(e.target.value)}>{albums.map((a,i) => <option key={a.key} value={a.key}>Round {albums.length-i} · {albumDate(a)} · {a.nickname}</option>)}</select></label>}
     <section className="pl-gallery-actions">
       <div><h2>{rows.length ? rows.length+' '+(rows.length === 1 ? 'conversation' : 'conversations') : 'Your conversations'}</h2><p>{rows.length ? 'Names, answers and the photos you chose, saved on this device.' : unfinished.length ? 'Finish a conversation below to include it in your image.' : 'Complete a conversation to add the first memory to your card.'}</p></div>
       {rows.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void prepare()}>{busy ? 'Preparing image…' : 'Create keepsake image'}</button>}

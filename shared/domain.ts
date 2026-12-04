@@ -7,7 +7,7 @@ export interface Prompt {
   detail: string
   example: string
 }
-export interface DeckIssue { id: string | null; message: string }
+export interface DeckIssue { id: string | null; field?: Exclude<keyof Prompt, 'id'>; message: string }
 export interface Round {
   id: string
   phase: 'lobby' | 'playing' | 'ended'
@@ -88,11 +88,11 @@ export function validateDeck(deck: Prompt[]): DeckIssue[] {
     issues.push({id:null, message:'Each prompt needs its own valid ID.'})
   }
   for (const p of deck) {
-    if (!Object.hasOwn(kindLabels,p.kind)) issues.push({id:p.id,message:'Choose a prompt type.'})
+    if (!Object.hasOwn(kindLabels,p.kind)) issues.push({id:p.id,field:'kind',message:'Choose a prompt type.'})
     for (const [key,label,max] of [['title','Card title',100],['instruction','What players do or ask',300],['detail','Detail to remember',80]] as const) {
-      if (!p[key].trim() || p[key].length > max) issues.push({id:p.id, message:label + ' must be filled in and fit within ' + max + ' characters.'})
+      if (!p[key].trim() || p[key].length > max) issues.push({id:p.id,field:key,message:label + ' must be filled in and fit within ' + max + ' characters.'})
     }
-    if (p.example.length > 120) issues.push({id:p.id,message:'Shorten the example to 120 characters.'})
+    if (p.example.length > 120) issues.push({id:p.id,field:'example',message:'Shorten the example to 120 characters.'})
   }
   return issues
 }

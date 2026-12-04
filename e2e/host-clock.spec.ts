@@ -105,11 +105,39 @@ test('host confirmations return keyboard focus on Escape, Cancel and round chang
   await expect(start).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByText('Host’s run of show')).toBeFocused();
-  const remove = page.getByRole('button', { name: 'Remove prompt', exact: true });
-  await remove.click();
+  const actions = page.getByRole('button', { name: 'Actions for '+seedPrompts[0].title, exact: true });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Remove from draft' }).click();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(remove).toBeFocused();
+  await expect(actions).toBeFocused();
   await start.click();
   await dialog.getByRole('button', { name: 'Start round' }).click();
   await expect(page.getByRole('heading', { name: 'Round in progress' })).toBeFocused();
+});
+
+test('the phone save bar stays above an open keyboard while editing', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/host', route => route.fulfill({json:snapshot('lobby')}));
+  await page.goto('/host');
+  await page.locator('.host-pick').first().click();
+  const title = page.getByLabel('Card title');
+  await title.fill('Greetings from Makati');
+  // Simulate a phone that resizes the visual viewport only when the keyboard opens.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperties(viewport,{
+      height:{configurable:true,value:440},
+      offsetTop:{configurable:true,value:24},
+    });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  const save = page.getByRole('button',{name:'Save draft',exact:true});
+  await expect(save).toBeEnabled();
+  const saveBox = (await save.boundingBox())!;
+  expect(saveBox.y).toBeGreaterThanOrEqual(24);
+  expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(464);
+  const fieldBox = (await title.boundingBox())!;
+  expect(fieldBox.y + fieldBox.height).toBeLessThan(saveBox.y);
+  await expect(title).toBeFocused();
+  await expect(page.getByText('Unsaved changes',{exact:true})).toBeVisible();
 });

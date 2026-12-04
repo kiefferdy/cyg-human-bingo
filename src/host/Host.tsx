@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { draftSizeMessage, kindLabels, maxRequestBytes, validateDeck, type HostState, type Prompt, type Round } from "../../shared/domain";
+import { draftSizeMessage, kindLabels, maxRequestBytes, validateDeck, type DeckIssue, type HostState, type Prompt, type Round } from "../../shared/domain";
 import { api, ApiError } from "../api";
 import { fieldNames, mergeDrafts, type EditableField } from "./merge";
+import DeckList, { rowButton, shortKinds } from "./DeckList";
+import CardPreview from "./CardPreview";
+import { useDeckView } from "./useDeckView";
 import "./host.css";
 
 type Notice = { text: string; error?: boolean };
@@ -37,19 +40,20 @@ function OrganizerSignIn({ login, busy, notice }: {
   </div>;
 }
 
-function FieldEditor({ prompt, update, disabled }: {
-  prompt: Prompt; update: (field: EditableField, value: string) => void; disabled: boolean;
+function FieldEditor({ prompt, update, disabled, issues }: {
+  prompt: Prompt; update: (field: EditableField, value: string) => void; disabled: boolean; issues: DeckIssue[];
 }) {
+  const invalid = (key: EditableField) => issues.some(v => v.field === key) || undefined;
   return <fieldset className="host-fields" disabled={disabled}>
     <legend className="host-sr">Edit this prompt</legend>
     <label className="field" htmlFor="host-kind">Prompt type
-      <select id="host-kind" value={prompt.kind} onChange={e => update("kind", e.target.value)}>
-        {kinds.map(k => <option key={k} value={k}>{kindLabels[k]}</option>)}</select></label>
+      <select id="host-kind" className="inset-select" aria-invalid={invalid("kind")} value={prompt.kind} onChange={e => update("kind", e.target.value)}>
+        {kinds.map(k => <option key={k} value={k}>{shortKinds[k]}</option>)}</select></label>
     {(["title", "instruction", "detail", "example"] as const).map(key => <label key={key} className="field" htmlFor={"host-" + key}>
       {fieldNames[key]}{key === "example" && " (optional)"}
-      {key === "instruction" ? <textarea id={"host-" + key} value={prompt[key]} rows={3} maxLength={limit[key]}
+      {key === "instruction" ? <textarea id={"host-" + key} aria-invalid={invalid(key)} value={prompt[key]} rows={3} maxLength={limit[key]}
         placeholder="What should the two players do or ask?" onChange={e => update(key, e.target.value)} />
-        : <input id={"host-" + key} value={prompt[key]} maxLength={limit[key]}
+        : <input id={"host-" + key} aria-invalid={invalid(key)} value={prompt[key]} maxLength={limit[key]}
           placeholder={{ title: "Find a Mobile Legends player", detail: "Favorite hero", example: "Miya" }[key]}
           onChange={e => update(key, e.target.value)} />}
     </label>)}
@@ -73,6 +77,39 @@ export default function Host() {
   const [base, setBase] = useState<HostState | null>(null);
   const [draft, setDraft] = useState<Prompt[]>([]);
   const [selected, setSelected] = useState("");
+  const deckView = useDeckView(gate==="ready", draft, setSelected);
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = shell.current;
+    if (!viewport || !element || deckView.preview) return;
+    // Phone browsers can keep the layout viewport tall when the keyboard opens.
+    const pinSaveBar = () => {
+      const bottom = viewport.offsetTop + viewport.height;
+      const inset = viewport.scale === 1 ? Math.max(0, document.documentElement.clientHeight - bottom) : 0;
+      element.style.setProperty("--host-keyboard-inset", inset + "px");
+    };
+    const keepFieldVisible = () => {
+      pinSaveBar();
+      const field = document.activeElement;
+      if (viewport.scale !== 1 || !field?.matches(".host-card-editor input, .host-card-editor textarea, .host-round input")) return;
+      const toolbar = element.querySelector(".host-save");
+      if (!toolbar || !matchMedia("(max-width:760px)").matches) return;
+      const overlap = field.getBoundingClientRect().bottom + 8 - toolbar.getBoundingClientRect().top;
+      if (overlap > 0) window.scrollBy(0, overlap);
+    };
+    pinSaveBar();
+    viewport.addEventListener("resize", keepFieldVisible);
+    viewport.addEventListener("scroll", pinSaveBar);
+    return () => {
+      viewport.removeEventListener("resize", keepFieldVisible);
+      viewport.removeEventListener("scroll", pinSaveBar);
+      element.style.removeProperty("--host-keyboard-inset");
+    };
+  }, [deckView.preview, gate]);
+  const [removing, setRemoving] = useState("");
+  const [undo, setUndo] = useState<{prompt:Prompt; index:number; before?:string; after?:string} | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const [minutes, setMinutes] = useState("15");
   const [prizes, setPrizes] = useState("3");
   const [busy, setBusy] = useState(false);
@@ -89,9 +126,7 @@ export default function Host() {
   const roundHeading = useRef<HTMLHeadingElement>(null);
   const dialogOpener = useRef<HTMLElement | null>(null);
   const dialogRound = useRef<string | undefined>(undefined);
-  const editTitle = useRef<HTMLHeadingElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const promptList = useRef<HTMLOListElement>(null);
   const confirmBox = useRef<HTMLDialogElement>(null);
   const mounted = useRef(true);
   const dirty = !!base && !equal(draft, base.draft);
@@ -101,6 +136,7 @@ export default function Host() {
     return new TextEncoder().encode(body).byteLength > maxRequestBytes;
   }, [draft,revision]);
   const prompt = draft.find(p => p.id === selected) ?? draft[0];
+  const removalPrompt = draft.find(p => p.id === removing);
   const issues = validateDeck(draft);
   const round = base?.round ?? null;
   const deadlineReached = round?.phase === "playing" && round.endsAt !== null && now >= round.endsAt;
@@ -112,7 +148,7 @@ export default function Host() {
   const adopt = useCallback((s: HostState) => {
     syncClock(s);
     setBase(s); setDraft(s.draft); setSelected(id => s.draft.some(p => p.id === id) ? id : s.draft[0]?.id ?? "");
-    setLatest(null); setChoices({}); setShowIssues(false); setGate("ready");
+    setLatest(null); setChoices({}); setShowIssues(false); setUndo(null); setAnnouncement(""); setGate("ready");
   }, [syncClock]);
   // Polling a round must leave the host's working draft and its base revision intact.
   const updateRound = useCallback((s: HostState) => {
@@ -213,11 +249,12 @@ export default function Host() {
     if (gate === "ready" && deadlineReached) void refreshRound(true);
   }, [gate, deadlineReached, refreshRound]);
 
-  function focusCard(id: string | null) {
-    const target = id && draft.some(p => p.id === id) ? id : draft[0]?.id;
-    if (!target) return;
-    setSelected(target);
-    requestAnimationFrame(() => editTitle.current?.focus());
+  function revealRow(id: string) {
+    requestAnimationFrame(() => {
+      const button = rowButton(id) ?? addButton.current;
+      button?.focus({preventScroll:true});
+      button?.scrollIntoView({block:"nearest"});
+    });
   }
   function update(field: EditableField, value: string) {
     if (!prompt) return;
@@ -235,10 +272,11 @@ export default function Host() {
       } else if (e instanceof ApiError && e.status === 409 && base) {
         try {
           const s = await api<HostState>("/api/host");
-          updateRound(s); closeConfirmation();
+          updateRound(s); if (confirmBox.current?.open) closeConfirmation();
           if (s.revision !== base.revision && dirty) {
             setLatest(s); setChoices({});
             setNotice({ text: "Another organizer saved changes. Review the drafts below to keep your work.", error: true });
+            requestAnimationFrame(() => document.getElementById("host-conflict-heading")?.focus());
           } else {
             if (!dirty) adopt(s);
             setNotice({ text: "The organizer controls have changed. Check the current round and try again.", error: true });
@@ -260,22 +298,32 @@ export default function Host() {
       } else adopt(s);
     });
   }
-  function move(id: string, delta: number) {
+  function move(id: string, to: number) {
     const from = draft.findIndex(p => p.id === id);
-    const to = from + delta;
     if (from < 0 || to < 0 || to >= draft.length) return;
-    const next = [...draft];
-    [next[from], next[to]] = [next[to], next[from]];
-    setDraft(next); setNotice(null);
+    if (from !== to) {
+      const next = [...draft];
+      next.splice(to,0,next.splice(from,1)[0]); setDraft(next); setUndo(null);
+    }
+    setSelected(id); setNotice(null); revealRow(id);
+    setAnnouncement((draft[from].title || "Untitled prompt") + " is now prompt " + (to+1) + " of " + draft.length + ".");
   }
   function addPrompt() {
     const fresh: Prompt = { id:crypto.randomUUID(), kind:"action", title:"", instruction:"", detail:"", example:"" };
     setDraft(old => [...old, fresh]);
-    setSelected(fresh.id); setNotice(null);
-    requestAnimationFrame(() => {
-      if (promptList.current) promptList.current.scrollTop = promptList.current.scrollHeight;
-      document.getElementById("host-title")?.focus();
-    });
+    setUndo(null); setAnnouncement(""); setNotice(null); deckView.openEditor(fresh.id,"title");
+  }
+  function undoRemoval() {
+    if (!undo || latest || busy || draft.some(p => p.id === undo.prompt.id)) return;
+    const next = [...draft];
+    const after = next.findIndex(p => p.id === undo.after), before = next.findIndex(p => p.id === undo.before);
+    const index = after>=0 ? after : before>=0 ? before+1 : Math.min(undo.index,next.length);
+    next.splice(index,0,undo.prompt); setDraft(next);
+    setAnnouncement((undo.prompt.title || "Untitled prompt") + " restored to position " + (index+1) + ".");
+    setUndo(null); setNotice(null);
+    if (deckView.editing && matchMedia("(max-width:760px)").matches) {
+      requestAnimationFrame(() => document.getElementById("host-edit-title")?.focus());
+    } else { setSelected(undo.prompt.id); revealRow(undo.prompt.id); }
   }
   function save() {
     if (!base || latest || exceedsSaveLimit) return;
@@ -288,11 +336,13 @@ export default function Host() {
   function confirmAction(event: FormEvent) {
     event.preventDefault();
     if ((confirm === "start" || confirm === "end" || confirm === "lobby") && (connectionLost || deadlineReached)) return;
-    if (confirm === "remove" && prompt) {
-      const index = draft.indexOf(prompt);
-      const next = draft.filter(p => p.id !== prompt.id);
-      setDraft(next); setSelected((next[index] ?? next[index-1])?.id ?? "");
-      closeConfirmation(() => next.length ? editTitle.current : addButton.current); setNotice(null);
+    if (confirm === "remove" && removalPrompt) {
+      const index = draft.indexOf(removalPrompt);
+      const next = draft.filter(p => p.id !== removalPrompt.id), adjacent = (next[index] ?? next[index-1])?.id ?? "";
+      setDraft(next); setSelected(adjacent);
+      setUndo({prompt:removalPrompt,index,before:draft[index-1]?.id,after:draft[index+1]?.id});
+      setAnnouncement((removalPrompt.title || "Untitled prompt") + " removed from the draft.");
+      closeConfirmation(() => rowButton(adjacent) ?? addButton.current); setNotice(null);
       return;
     }
     if (confirm === "replace" && prompt) {
@@ -335,12 +385,12 @@ export default function Host() {
     lobby: ["Open a new waiting room?", "Players can already join. Open the waiting room to prepare the round, then choose Start round to begin scoring.", "Open waiting room"],
     end: ["End this round now?", "Players will stop receiving points and the standings will be final.", "End round now"],
     logout: ["Sign out?", dirty ? "Signing out discards your unsaved draft edits." : "You can sign in again with the organizer password.", "Sign out"],
-    replace: ["Replace this prompt?", "This clears the fields in this draft slot. The saved prompt stays available until you save the draft.", "Clear this slot"],
-    remove: ["Remove prompt?", `Remove “${prompt?.title.trim() || "Untitled prompt"}” from this draft?`, "Remove prompt"],
+    replace: ["Clear these fields?", "The prompt stays in its current position. Save the draft when you are ready to keep your changes.", "Clear fields"],
+    remove: ["Remove prompt?", `Remove “${removalPrompt?.title.trim() || "Untitled prompt"}” from this draft?`, "Remove prompt"],
     start: ["Start the round?", `Players will have ${minutes} minutes and the same ${countLabel(draft.length,"prompt")} on their cards. This round has ${countLabel(Number(prizes),"prize place")}.`, "Start round"]
   };
 
-  return <div className="wrap host-shell">
+  return <div ref={shell} className={"wrap host-shell" + (deckView.editing && prompt ? " is-editing" : "")}>
     <header className="host-header"><div><p className="eyebrow">CYG Fellowship</p><h1>Organizer desk</h1></div>
       <button className="btn quiet" disabled={busy} onClick={e => openConfirmation("logout", e.currentTarget)}>Sign out</button></header>
     {notice && !confirm && <p className={'notice host-notice' + (notice.error ? " host-error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
@@ -376,54 +426,57 @@ export default function Host() {
         <li><strong>3 min · Host-led wrap-up.</strong> Recognize the winners and give everyone a moment to finish and save their keepsake.</li></ol></details>
     </section>
     <section className="host-editor" aria-labelledby="host-editor-title">
-      <div className="host-section-head"><div><p className="eyebrow">Next round</p><h2 id="host-editor-title">Prompt editor</h2>
+      <div className="host-section-head"><div className="host-editor-copy"><p className="eyebrow">Next round</p><h2 id="host-editor-title">Prompt editor</h2>
         <p>{round?.phase === "playing" ? "Edits apply to the next round. Players keep their current cards." : "Choose the prompts players will use when you start the round."}</p></div>
+        <button type="button" className="btn quiet host-back" onClick={deckView.backToList}>Back to prompts</button>
         <div className="host-save"><span className={'host-save-state' + (dirty ? " is-dirty" : "")}>{dirty ? "Unsaved changes" : "Draft saved"}</span>
+        <button type="button" ref={deckView.previewButton} className="btn secondary host-preview-button"
+          onClick={() => deckView.openPreview(prompt?.id ?? "")}>Preview player card</button>
         <button className="btn" disabled={!dirty || busy || !!latest || exceedsSaveLimit} onClick={save}>{busy ? "Working…" : "Save draft"}</button></div></div>
     {dirty && exceedsSaveLimit && <p role="alert" className="notice host-notice host-error">{draftSizeMessage}</p>}
     {collision && latest && <article className="panel host-conflict" aria-labelledby="host-conflict-heading">
-      <h3 id="host-conflict-heading">Review concurrent edits</h3>
+      <h3 id="host-conflict-heading" tabIndex={-1}>Review concurrent edits</h3>
       <p>{collision.differences.length ? "Choose how to resolve the changes below." : "Your changes can be combined with the other organizer’s edits."}</p>
       {collision.differences.map(d => <fieldset key={d.key}><legend>{d.name}</legend>
         {(["yours","saved"] as const).map(side => <label key={side}><input type="radio" name={'host-choice-'+d.key}
           checked={choices[d.key] === side} onChange={() => setChoices(prev => ({ ...prev, [d.key]:side }))}/>
           <span><strong>{side === "yours" ? "Your draft" : "Latest saved"}</strong> {d[side] || "(empty)"}</span></label>)}</fieldset>)}
       <button className="btn secondary" disabled={busy || collision.differences.some(d => !choices[d.key])} onClick={() => {
+        if (undo && (draft.length !== collision.draft.length || draft.some((p,i) => p.id !== collision.draft[i]?.id))) setUndo(null);
+        setSelected(id => collision.draft.some(p => p.id===id) ? id : collision.draft[0]?.id ?? "");
         setBase({ ...base, revision:latest.revision, draft:latest.draft }); setDraft(collision.draft); setLatest(null); setChoices({});
         setNotice({ text: "Drafts combined. Review the result and save your draft." });
       }}>Combine drafts</button></article>}
+    <div className="host-deck-feedback" role="status">
+      {announcement && <span>{announcement}</span>}
+      {undo && <button type="button" className="btn quiet" disabled={blockedEditing} onClick={undoRemoval}>Undo removal</button>}
+    </div>
+    {issues.length > 0 && <div id="host-validation" tabIndex={-1} className="notice host-validation"><strong>Deck needs attention</strong>
+      <ul>{issues.map((issue,i) => <li key={i}>{issue.id ?
+        <button type="button" onClick={() => { setShowIssues(true); deckView.openEditor(issue.id!,issue.field); }}>
+          {issue.message} · Edit prompt {draft.findIndex(p => p.id === issue.id) + 1}</button> :
+        draft.length ? issue.message : <button type="button" onClick={() => addButton.current?.focus()}>{issue.message}</button>}
+      </li>)}</ul></div>}
     <div className="host-editor-layout">
       <div className="panel host-list-panel"><div className="host-list-head"><h3>Deck order</h3>
-        <button type="button" ref={addButton} className="btn secondary" disabled={blockedEditing} onClick={addPrompt}>Add prompt</button></div>
-        <p className="host-balance" aria-live="polite">{countLabel(draft.length,"prompt")} · {countLabel(counts.action,"action")} · {countLabel(counts.partner,"partner clue")} · {countLabel(counts.shared,"shared clue")}</p>
-        <ol ref={promptList} className="host-list">{draft.map((p,i) => <li key={p.id}>
-          <button type="button" aria-current={p.id===prompt?.id ? "true" : undefined}
-            className={'host-pick host-tone-'+p.kind} onClick={() => focusCard(p.id)}>
-            <span className="host-number">{String(i+1).padStart(2,"0")}</span>
-            <span className="host-pick-copy"><strong>{p.title || "Untitled prompt"}</strong><small>{kindLabels[p.kind]}</small></span>
-            {showIssues && issues.some(v => v.id===p.id) && <span className="host-invalid" aria-label="Needs attention">!</span>}
-          </button></li>)}</ol>
+        <button type="button" id="deck-add" ref={addButton} className="btn secondary" disabled={blockedEditing} onClick={addPrompt}>Add prompt</button></div>
+        <p className="host-balance">{countLabel(draft.length,"prompt")} · {countLabel(counts.action,"action")} · {countLabel(counts.partner,"partner clue")} · {countLabel(counts.shared,"shared clue")}</p>
+        <DeckList draft={draft} selected={prompt?.id ?? ""} disabled={blockedEditing}
+          invalid={new Set(showIssues ? issues.flatMap(v => v.id ? [v.id] : []) : [])} onSelect={deckView.openEditor} onMove={move}
+          onRemove={(id,opener) => { setRemoving(id); openConfirmation("remove",opener); }}/>
       </div>
       <div className="host-workbench">
-        {issues.length > 0 && <div id="host-validation" tabIndex={-1} className="notice host-validation"><strong>Deck needs attention</strong>
-          <ul>{issues.map((v,i) => {
-            if (v.id) return <li key={i}><button type="button" onClick={() => focusCard(v.id)}>
-              {v.message} · Edit prompt {draft.findIndex(p => p.id === v.id) + 1}</button></li>;
-            return <li key={i}>{v.message}</li>;
-          })}</ul></div>}
         {prompt && <article className="panel host-card-editor">
-          <div className="host-list-head"><p className="eyebrow">Prompt {selectedIndex+1} of {draft.length}</p>
-            <div className="host-move"><button type="button" title="Move this prompt up" aria-label="Move this prompt up" disabled={blockedEditing || selectedIndex === 0}
-              onClick={() => move(prompt.id,-1)}>↑</button><button type="button" title="Move this prompt down" aria-label="Move this prompt down" disabled={blockedEditing || selectedIndex === draft.length - 1} onClick={() => move(prompt.id,1)}>↓</button></div></div>
-          <h3 ref={editTitle} tabIndex={-1}>{prompt.title || "Untitled prompt"}</h3>
+          <div className="host-list-head"><p className="eyebrow">Prompt {selectedIndex+1} of {draft.length}</p></div>
+          <h3 id="host-edit-title" tabIndex={-1}>{prompt.title || "Untitled prompt"}</h3>
           {showIssues && issuesHere.length > 0 && <p className="host-field-error" role="status">{issuesHere.map(v => v.message).join(" ")}</p>}
-          <FieldEditor prompt={prompt} update={update} disabled={blockedEditing}/>
-          <button className="btn quiet" disabled={blockedEditing} onClick={e => openConfirmation("replace", e.currentTarget)}>Replace this prompt</button>
-          <button className="btn quiet" disabled={blockedEditing} onClick={e => openConfirmation("remove", e.currentTarget)}>Remove prompt</button>
+          <FieldEditor prompt={prompt} update={update} disabled={blockedEditing} issues={showIssues ? issuesHere : []}/>
+          <button className="btn quiet" disabled={blockedEditing} onClick={e => openConfirmation("replace", e.currentTarget)}>Clear fields</button>
           <PromptPreview prompt={prompt}/>
         </article>}
       </div>
     </div></section>
+    {deckView.preview && <CardPreview draft={draft} onClose={deckView.closePreview} activeId={deckView.previewPromptId} onNavigate={deckView.setPreviewPrompt}/>}
     {confirm && <dialog className="host-dialog" ref={confirmBox} onCancel={e => { e.preventDefault(); if (!busy) closeConfirmation(); }} aria-labelledby="host-dialog-title">
       <form onSubmit={confirmAction}><h2 id="host-dialog-title">{confirmations[confirm][0]}</h2><p>{confirmations[confirm][1]}</p>
         {connectionWarning}
