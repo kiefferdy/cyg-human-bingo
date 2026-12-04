@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Prompt, PromptKind } from '../../shared/domain';
-import { type Memory, albumKey, hasText, memoryKey, newMemory, started } from './device';
+import { type Memory, currentRoundAlbum, hasText, memoryKey, newMemory, started } from './device';
 import Gallery from './Gallery';
 import ConversationForm, { type MemoryActions } from './ConversationForm';
 import { usePlayer } from './usePlayer';
@@ -37,20 +37,22 @@ export default function Player() {
   const [clock,setClock] = useState(Date.now);
   const player = device.last?.player;
   const round = device.last?.round;
-  const currentAlbum = round && player ? albumKey(round.id,player.id) : '';
+  const currentAlbum = currentRoundAlbum(device)?.key ?? '';
   const {view,archive,setArchive,filter,setFilter,active,openPrompt,showKeepsake,backToBoard} = usePlayerNavigation(ready,currentAlbum,round?.prompts);
   const now = clock + clockOffset;
   const locked = !round || round.phase !== 'playing' || (round.endsAt !== null && now >= round.endsAt);
-  const lobby = !round || round.phase === 'lobby';
+  const lobby = !currentAlbum;
   useEffect(() => {
     if (!round || round.phase !== 'playing') return;
     const id = window.setInterval(()=>setClock(Date.now()),500);
     setClock(Date.now());
     return ()=>clearInterval(id);
   },[round?.phase,round?.id]);
-  const archives = Object.values(device.albums).sort((a,b)=>b.when-a.when);
-  const selected = device.albums[archive] || device.albums[currentAlbum] || archives[0];
+  const archives = Object.values(device.albums).filter(album=>!player || album.playerId===player.id).sort((a,b)=>b.when-a.when);
   const memories = Object.values(device.memories);
+  const savedAlbumKeys = new Set(memories.filter(started).map(row=>row.album));
+  const latestKeepsake = archives.find(album=>savedAlbumKeys.has(album.key));
+  const selected = archives.find(album=>album.key===archive) || device.albums[currentAlbum] || latestKeepsake;
   const albumRows = memories.filter(m=>m.album===selected?.key).sort((a,b)=>a.when-b.when);
   const galleryRows = albumRows.filter(m=>m.status!=='draft' && m.status!=='unfinished' && hasText(m));
   const unfinished = albumRows.filter(m=>m.status==='unfinished');
@@ -59,7 +61,7 @@ export default function Player() {
   const claims = new Set([...(device.last?.claimed || []),...currentRows.filter(m=>m.status==='accepted').map(m=>m.promptId)]);
   const pending = currentRows.filter(row=>row.status==='pending' && !claims.has(row.promptId)).length;
   const prompt = active?.album===currentAlbum ? round?.prompts.find(p=>p.id===active.promptId) : undefined;
-  const openKeepsake = () => showKeepsake(currentAlbum || archives[0]?.key || '');
+  const openKeepsake = () => showKeepsake(currentAlbum || latestKeepsake?.key || '');
   const remaining = (round?.endsAt ?? now)-now;
   const announcement = !player || lobby ? '' : locked ? 'Scoring has closed.' : remaining<=60_000 ? 'One minute or less remains.' : '';
   const progress = round && !lobby && <RoundProgress points={claims.size} total={round.prompts.length} remaining={remaining} closed={locked}/>;
@@ -78,7 +80,7 @@ export default function Player() {
   const warnings = <>
     <span className="pl-announcement" role="status" aria-atomic="true">{announcement}</span>
     {storageProblem && <p role="status" className="notice">Device storage is unavailable. Keep this page open and save your keepsake before leaving.</p>}
-    {!connected && <div className="notice pl-network" role="status"><span>Waiting for a connection. {player ? 'New points count once the server receives them before time runs out.' : 'Reconnect to join the game.'}</span><button className="pl-link" type="button" onClick={()=>void refresh()}>Retry</button></div>}
+    {!connected && <div className="notice pl-network" role="status"><span>Waiting for a connection. {player ? 'Keep this tab open to retry. A point must reach the server before the buzzer to count.' : 'Reconnect to join the game.'}</span><button className="pl-link" type="button" onClick={()=>void refresh()}>Retry</button></div>}
     {message && <div className="notice pl-network" role="status"><span>{message}</span><button type="button" className="pl-link" onClick={()=>setMessage('')}>Dismiss</button></div>}
   </>;
   if (view==='keepsake') return <><div className="wrap pl-warnings">{warnings}</div><Gallery album={selected} albums={archives} rows={galleryRows} choose={setArchive} back={backToBoard} unfinished={unfinished} actions={actions} onErase={clearAlbum}/></>;
@@ -94,10 +96,10 @@ export default function Player() {
       </div>
     </section>
     {warnings}
-    {archives.some(a=>memories.some(row=>row.album===a.key && row.status!=='draft')) && <button id="pl-keepsake-trigger" className="pl-back" type="button" onClick={openKeepsake}>View keepsakes on this phone</button>}
+    {latestKeepsake && <button id="pl-keepsake-trigger" className="pl-back" type="button" onClick={openKeepsake}>View keepsakes on this phone</button>}
   </div>;
 
-  const played = round?.phase === 'ended' || (!lobby && locked);
+  const played = !lobby && locked;
   const prompts = round?.prompts ?? [];
   const showFilters = prompts.some(p => p.kind === 'action') && prompts.some(p => p.kind !== 'action');
   const activeFilter = showFilters ? filter : 'all';
@@ -106,13 +108,13 @@ export default function Player() {
     {progress}
     {lobby ? <section className="pl-lobby">
       <img src="/parol.webp" alt=""/>
-      <div><span className="eyebrow">Game lobby</span><h1>You’re in,<br/><em>{player.nickname}.</em></h1><p>Players can join now. The host opens the waiting room to prepare, then selects Start round to begin scoring. Your card opens here automatically.</p>
+      <div><span className="eyebrow">Game lobby</span><h1>You’re in,<br/><em>{player.nickname}.</em></h1><p>You’re checked in. Your card will open here when the host starts a round.</p>
       <button type="button" className="pl-link" onClick={()=>void refresh()}>Check for start</button></div>
     </section> : <section className="pl-score">
       <div><span className="eyebrow">{played ? 'Round complete' : 'Your game card'}</span><h1>{played ? 'Time’s up' : 'Light Up Bingo'}</h1><p>{played ? 'Your keepsake is ready to make.' : 'Choose a square and meet someone new.'}</p></div>
     </section>}
     {pending>0 && <p className="notice" role="status">{pending} {pending===1 ? 'point is' : 'points are'} waiting for confirmation.</p>}
-    <div className="pl-board-bar"><div><span className="eyebrow">{lobby ? 'Before the round' : player.nickname}</span><h2 id="pl-board-heading" tabIndex={-1}>{lobby ? 'How to play' : 'Your squares'}</h2></div><button type="button" id="pl-keepsake-trigger" className={played ? 'btn' : 'btn secondary'} onClick={openKeepsake}>My keepsake</button></div>
+    <div className="pl-board-bar"><div><span className="eyebrow">{lobby ? 'Before the round' : player.nickname}</span><h2 id="pl-board-heading" tabIndex={-1}>{lobby ? 'How to play' : 'Your squares'}</h2></div>{(currentAlbum || latestKeepsake) && <button type="button" id="pl-keepsake-trigger" className={played ? 'btn' : 'btn secondary'} onClick={openKeepsake}>{lobby ? 'View latest keepsake' : 'My keepsake'}</button>}</div>
     {lobby ? <ol className="pl-how"><li>Pick a square and introduce yourself to a partner.</li><li>Do the activity or find someone who fits the clue.</li><li>Enter their nickname and your answer for one point. A selfie is optional.</li></ol> :
       <>{showFilters && <div className="pl-filters" role="group" aria-label="Filter squares by type">
         {([['all','All'],['action','Actions'],['find','Find someone']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}

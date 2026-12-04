@@ -77,13 +77,18 @@ export default function Host() {
   const [prizes, setPrizes] = useState("3");
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
-  const actionVersion = useRef(0);
+  const pendingPoll = useRef<symbol | null>(null);
+  const [connectionLost, setConnectionLost] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirm, setConfirm] = useState<Confirmation>(null);
   const [latest, setLatest] = useState<HostState | null>(null);
   const [choices, setChoices] = useState<Record<string, "yours"|"saved">>({});
   const [showIssues, setShowIssues] = useState(false);
-  const [now, setNow] = useState(Date.now);
+  const clock = useRef({ serverNow: 0, sampledAt: 0 });
+  const [now, setNow] = useState(0);
+  const roundHeading = useRef<HTMLHeadingElement>(null);
+  const dialogOpener = useRef<HTMLElement | null>(null);
+  const dialogRound = useRef<string | undefined>(undefined);
   const editTitle = useRef<HTMLHeadingElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const promptList = useRef<HTMLOListElement>(null);
@@ -98,10 +103,38 @@ export default function Host() {
   const prompt = draft.find(p => p.id === selected) ?? draft[0];
   const issues = validateDeck(draft);
   const round = base?.round ?? null;
+  const deadlineReached = round?.phase === "playing" && round.endsAt !== null && now >= round.endsAt;
   const collision = latest && base ? mergeDrafts(base.draft, draft, latest.draft, choices) : null;
+  const syncClock = useCallback((s: HostState) => {
+    clock.current = { serverNow: s.serverNow, sampledAt: performance.now() };
+    setNow(s.serverNow); setConnectionLost(false);
+  }, []);
   const adopt = useCallback((s: HostState) => {
+    syncClock(s);
     setBase(s); setDraft(s.draft); setSelected(id => s.draft.some(p => p.id === id) ? id : s.draft[0]?.id ?? "");
     setLatest(null); setChoices({}); setShowIssues(false); setGate("ready");
+  }, [syncClock]);
+  // Polling a round must leave the host's working draft and its base revision intact.
+  const updateRound = useCallback((s: HostState) => {
+    syncClock(s);
+    setBase(previous => previous && { ...previous, round: s.round, serverNow: s.serverNow });
+  }, [syncClock]);
+
+  function openConfirmation(action: Exclude<Confirmation, null>, opener: HTMLElement | null) {
+    dialogOpener.current = opener;
+    dialogRound.current = round?.id;
+    setConfirm(action);
+  }
+  const closeConfirmation = useCallback((nextFocus?: () => HTMLElement | null) => {
+    const opener = dialogOpener.current;
+    dialogOpener.current = null;
+    confirmBox.current?.close();
+    setConfirm(null);
+    requestAnimationFrame(() => {
+      const target = nextFocus ? nextFocus() : opener;
+      if (target?.isConnected && !target.matches(":disabled")) target.focus();
+      else (roundHeading.current ?? document.getElementById("host-key"))?.focus();
+    });
   }, []);
 
   const fetchInitial = useCallback(async () => {
@@ -125,30 +158,60 @@ export default function Host() {
   }, [dirty]);
   useEffect(() => {
     if (!confirm || !confirmBox.current) return;
+    if ((confirm === "start" || confirm === "end" || confirm === "lobby")
+      && (dialogRound.current !== round?.id || (confirm === "start" && round?.phase !== "lobby")
+        || (confirm === "end" && round?.phase !== "playing") || (confirm === "lobby" && round && round.phase !== "ended"))) {
+      closeConfirmation(() => roundHeading.current);
+      return;
+    }
     if (!confirmBox.current.open) confirmBox.current.showModal();
-  }, [confirm]);
+  }, [confirm, round?.id, round?.phase, closeConfirmation]);
   useEffect(() => {
     if (round?.phase !== "playing") return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      const { serverNow, sampledAt } = clock.current;
+      setNow(serverNow + performance.now() - sampledAt);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [round?.phase]);
-  // Refresh only round status. Another host's draft is reconciled explicitly when saving.
+  const refreshRound = useCallback(async (force = false) => {
+    if (acting.current || (pendingPoll.current && !force)) return;
+    const request = Symbol();
+    pendingPoll.current = request;
+    try {
+      const s = await api<HostState>("/api/host");
+      if (pendingPoll.current === request) updateRound(s);
+    } catch (e) {
+      if (pendingPoll.current !== request) return;
+      if (e instanceof ApiError && e.status === 401) {
+        setGate("locked");
+        closeConfirmation(() => document.getElementById("host-key"));
+        setNotice({ text: "Your sign-in expired. Sign in again to continue with your edits.", error: true });
+      } else setConnectionLost(true);
+    } finally {
+      if (pendingPoll.current === request) pendingPoll.current = null;
+    }
+  }, [updateRound, closeConfirmation]);
   useEffect(() => {
     if (gate !== "ready") return;
-    let active = true;
-    const refresh = async () => {
-      if (acting.current) return;
-      const version = actionVersion.current;
-      try {
-        const s = await api<HostState>("/api/host");
-        if (active && !acting.current && version === actionVersion.current) {
-          setBase(b => b && (b.round?.id !== s.round?.id || b.round?.phase !== s.round?.phase) ? { ...b, round: s.round } : b);
-        }
-      } catch { /* A manual action can be retried if connectivity drops. */ }
+    const offline = () => { pendingPoll.current = null; setConnectionLost(true); };
+    const reconnect = () => { void refreshRound(true); };
+    const visible = () => { if (document.visibilityState === "visible") reconnect(); };
+    const timer = window.setInterval(() => { void refreshRound(); }, 5000);
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", reconnect);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      pendingPoll.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", reconnect);
+      document.removeEventListener("visibilitychange", visible);
     };
-    const timer = window.setInterval(refresh, 5000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [gate,base?.round?.id,base?.round?.phase]);
+  }, [gate, refreshRound]);
+  useEffect(() => {
+    if (gate === "ready" && deadlineReached) void refreshRound(true);
+  }, [gate, deadlineReached, refreshRound]);
 
   function focusCard(id: string | null) {
     const target = id && draft.some(p => p.id === id) ? id : draft[0]?.id;
@@ -163,16 +226,16 @@ export default function Host() {
   }
   async function run(fn: () => Promise<void>) {
     if (acting.current) return;
-    acting.current = true; actionVersion.current += 1; setBusy(true); setNotice(null);
+    acting.current = true; pendingPoll.current = null; setBusy(true); setNotice(null);
     try { await fn(); }
     catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        setGate("locked"); setConfirm(null);
+        setGate("locked"); closeConfirmation(() => document.getElementById("host-key"));
         setNotice({ text: base ? "Your sign-in expired. Sign in again to continue with your edits." : "Check the organizer password and try again.", error: true });
       } else if (e instanceof ApiError && e.status === 409 && base) {
         try {
           const s = await api<HostState>("/api/host");
-          setBase(b => b && { ...b, round: s.round }); setConfirm(null);
+          updateRound(s); closeConfirmation();
           if (s.revision !== base.revision && dirty) {
             setLatest(s); setChoices({});
             setNotice({ text: "Another organizer saved changes. Review the drafts below to keep your work.", error: true });
@@ -180,8 +243,11 @@ export default function Host() {
             if (!dirty) adopt(s);
             setNotice({ text: "The organizer controls have changed. Check the current round and try again.", error: true });
           }
-        } catch { setNotice({ text: "Could not load the latest revision. Your edits are still here. Try again.", error: true }); }
-      } else { setNotice({ text: errorText(e), error: true }); if (e instanceof ApiError && e.issues?.length) setShowIssues(true); }
+        } catch { setConnectionLost(true); setNotice({ text: "Could not load the latest revision. Your edits are still here. Try again.", error: true }); }
+      } else {
+        if (e instanceof ApiError && (e.status === 0 || e.status >= 500)) setConnectionLost(true);
+        setNotice({ text: errorText(e), error: true }); if (e instanceof ApiError && e.issues?.length) setShowIssues(true);
+      }
     } finally { acting.current = false; setBusy(false); }
   }
   async function login(secret: string) {
@@ -189,7 +255,7 @@ export default function Host() {
       await api("/api/host/login", "POST", { secret });
       const s = await api<HostState>("/api/host");
       if (base && dirty) {
-        setGate("ready"); setBase({ ...base, round: s.round });
+        setGate("ready"); updateRound(s);
         if (s.revision !== base.revision) { setLatest(s); setChoices({}); }
       } else adopt(s);
     });
@@ -221,18 +287,17 @@ export default function Host() {
   }
   function confirmAction(event: FormEvent) {
     event.preventDefault();
+    if ((confirm === "start" || confirm === "end" || confirm === "lobby") && (connectionLost || deadlineReached)) return;
     if (confirm === "remove" && prompt) {
       const index = draft.indexOf(prompt);
       const next = draft.filter(p => p.id !== prompt.id);
       setDraft(next); setSelected((next[index] ?? next[index-1])?.id ?? "");
-      setConfirm(null); setNotice(null);
-      requestAnimationFrame(() => (next.length ? editTitle.current : addButton.current)?.focus());
+      closeConfirmation(() => next.length ? editTitle.current : addButton.current); setNotice(null);
       return;
     }
     if (confirm === "replace" && prompt) {
       setDraft(d => d.map(p => p.id === prompt.id ? { ...p, title:"", instruction:"", detail:"", example:"" } : p));
-      setConfirm(null); setNotice(null);
-      requestAnimationFrame(() => document.getElementById("host-title")?.focus()); return;
+      closeConfirmation(() => document.getElementById("host-title")); setNotice(null); return;
     }
     void run(async () => {
       if (!base) return;
@@ -240,14 +305,14 @@ export default function Host() {
         await api("/api/host/logout","POST",{}); setBase(null); setDraft([]); setLatest(null); setChoices({}); setGate("locked");
       } else if (confirm === "lobby" || confirm === "end") {
         const s = await api<HostState>(confirm === "lobby" ? "/api/host/lobby" : "/api/host/end","POST", confirm === "end" ? { roundId:round?.id } : {});
-        if (dirty) setBase({ ...base, round: s.round }); else adopt(s);
+        if (dirty) updateRound(s); else adopt(s);
         setNotice({ text: confirm === "end" ? "Round ended." : "The waiting room is open." });
       } else if (confirm === "start") {
         if (dirty || latest) throw new Error("Save your prompt changes before starting.");
         const s = await api<HostState>("/api/host/start","POST",{minutes:Number(minutes),prizes:Number(prizes),revision:base.revision});
-        adopt(s); setNow(Date.now()); setNotice({ text: "The round has started." });
+        adopt(s); setNotice({ text: "The round has started." });
       }
-      setConfirm(null);
+      closeConfirmation(() => confirm === "logout" ? document.getElementById("host-key") : roundHeading.current);
     });
   }
 
@@ -261,6 +326,11 @@ export default function Host() {
   const settingsValid = /^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 60 &&
     /^\d+$/.test(prizes) && Number(prizes) >= 1 && Number(prizes) <= 25;
   const blockedEditing = busy || !!latest;
+  const roundAction = confirm === "lobby" || confirm === "start" || confirm === "end";
+  const connectionWarning = connectionLost && <div className="notice host-notice host-connection">
+    <span role="status">Connection lost · showing the last round update</span>
+    <button type="button" className="btn quiet" disabled={busy} onClick={() => void refreshRound(true)}>Retry</button>
+  </div>;
   const confirmations = {
     lobby: ["Open a new waiting room?", "Players can already join. Open the waiting room to prepare the round, then choose Start round to begin scoring.", "Open waiting room"],
     end: ["End this round now?", "Players will stop receiving points and the standings will be final.", "End round now"],
@@ -272,28 +342,33 @@ export default function Host() {
 
   return <div className="wrap host-shell">
     <header className="host-header"><div><p className="eyebrow">CYG Fellowship</p><h1>Organizer desk</h1></div>
-      <button className="btn quiet" disabled={busy} onClick={() => setConfirm("logout")}>Sign out</button></header>
+      <button className="btn quiet" disabled={busy} onClick={e => openConfirmation("logout", e.currentTarget)}>Sign out</button></header>
     {notice && !confirm && <p className={'notice host-notice' + (notice.error ? " host-error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    {!confirm && connectionWarning}
     <section className="panel host-round" aria-labelledby="host-round-title">
       <div className="host-round-status"><p className="eyebrow">Round controls</p>
-        <h2 id="host-round-title">{roundTitle(round)}</h2>
+        <h2 id="host-round-title" ref={roundHeading} tabIndex={-1} aria-live="polite">{deadlineReached ? "Scoring time reached · checking round status" : roundTitle(round)}</h2>
         {round?.phase === "playing" && <p className="host-clock"><span>{timeLeft(round.endsAt, now)}</span> remaining · {round.prizes} prize places</p>}
         {round?.phase === "ended" && <p>The final standings and players’ keepsakes are available.</p>}
         {(!round || round.phase === "lobby") && <p>{round ? "Players can join now. Choose Start round when everyone is ready to score." : "Players can join now. Open the waiting room to prepare the card and timer. Choose Start round to begin scoring."}</p>}
       </div>
       <div className="host-round-controls">
-        {round?.phase === "lobby" ? <form onSubmit={e => { e.preventDefault(); if (settingsValid && !dirty && !latest && !issues.length) setConfirm("start"); }}>
+        {round?.phase === "lobby" ? <form onSubmit={e => {
+          e.preventDefault();
+          if (settingsValid && !dirty && !latest && !issues.length && !connectionLost)
+            openConfirmation("start", (e.nativeEvent as SubmitEvent).submitter ?? e.currentTarget.querySelector("button"));
+        }}>
           <div className="host-setting-row">
             <label className="field">Round minutes<input type="number" min="1" max="60" step="1" required value={minutes} disabled={busy} onChange={e => setMinutes(e.target.value)}/></label>
             <label className="field">Prize places<input type="number" min="1" max="25" step="1" required value={prizes} disabled={busy} onChange={e => setPrizes(e.target.value)}/></label>
           </div>
-          <button className="btn" disabled={busy || dirty || !!latest || !!issues.length || !settingsValid}>Start round</button>
+          <button className="btn" disabled={busy || connectionLost || dirty || !!latest || !!issues.length || !settingsValid}>Start round</button>
           {dirty && <small>Save your draft to start with these prompts.</small>}
           {issues.length > 0 && <button type="button" className="host-review" onClick={() => {
             setShowIssues(true); requestAnimationFrame(() => document.getElementById("host-validation")?.focus());
           }}>Review {issues.length === 1 ? "1 deck issue" : issues.length + " deck issues"}</button>}
-        </form> : round?.phase === "playing" ? <button className="btn secondary" disabled={busy} onClick={() => setConfirm("end")}>End round early</button> :
-          <button className="btn" disabled={busy} onClick={() => setConfirm("lobby")}>{round ? "Open next waiting room" : "Open waiting room"}</button>}
+        </form> : round?.phase === "playing" ? <button className="btn secondary" disabled={busy || deadlineReached || connectionLost} onClick={e => openConfirmation("end", e.currentTarget)}>End round early</button> :
+          <button className="btn" disabled={busy || connectionLost} onClick={e => openConfirmation("lobby", e.currentTarget)}>{round ? "Open next waiting room" : "Open waiting room"}</button>}
       </div>
       <details className="host-guide"><summary>Host’s run of show</summary>
         <ol><li><strong>2 min · Host-led welcome.</strong> Show the join QR and act out one prompt with a volunteer.</li>
@@ -314,7 +389,7 @@ export default function Host() {
           checked={choices[d.key] === side} onChange={() => setChoices(prev => ({ ...prev, [d.key]:side }))}/>
           <span><strong>{side === "yours" ? "Your draft" : "Latest saved"}</strong> {d[side] || "(empty)"}</span></label>)}</fieldset>)}
       <button className="btn secondary" disabled={busy || collision.differences.some(d => !choices[d.key])} onClick={() => {
-        setBase(latest); setDraft(collision.draft); setLatest(null); setChoices({});
+        setBase({ ...base, revision:latest.revision, draft:latest.draft }); setDraft(collision.draft); setLatest(null); setChoices({});
         setNotice({ text: "Drafts combined. Review the result and save your draft." });
       }}>Combine drafts</button></article>}
     <div className="host-editor-layout">
@@ -343,17 +418,18 @@ export default function Host() {
           <h3 ref={editTitle} tabIndex={-1}>{prompt.title || "Untitled prompt"}</h3>
           {showIssues && issuesHere.length > 0 && <p className="host-field-error" role="status">{issuesHere.map(v => v.message).join(" ")}</p>}
           <FieldEditor prompt={prompt} update={update} disabled={blockedEditing}/>
-          <button className="btn quiet" disabled={blockedEditing} onClick={() => setConfirm("replace")}>Replace this prompt</button>
-          <button className="btn quiet" disabled={blockedEditing} onClick={() => setConfirm("remove")}>Remove prompt</button>
+          <button className="btn quiet" disabled={blockedEditing} onClick={e => openConfirmation("replace", e.currentTarget)}>Replace this prompt</button>
+          <button className="btn quiet" disabled={blockedEditing} onClick={e => openConfirmation("remove", e.currentTarget)}>Remove prompt</button>
           <PromptPreview prompt={prompt}/>
         </article>}
       </div>
     </div></section>
-    {confirm && <dialog className="host-dialog" ref={confirmBox} onCancel={e => { if (busy) e.preventDefault(); else setConfirm(null); }} aria-labelledby="host-dialog-title">
+    {confirm && <dialog className="host-dialog" ref={confirmBox} onCancel={e => { e.preventDefault(); if (!busy) closeConfirmation(); }} aria-labelledby="host-dialog-title">
       <form onSubmit={confirmAction}><h2 id="host-dialog-title">{confirmations[confirm][0]}</h2><p>{confirmations[confirm][1]}</p>
+        {connectionWarning}
         {notice?.error && <p role="alert" className="notice host-error">{notice.text}</p>}
-        <div className="host-dialog-actions"><button type="button" autoFocus className="btn secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
-          <button className="btn" disabled={busy}>{busy ? "Working…" : confirmations[confirm][2]}</button></div></form>
+        <div className="host-dialog-actions"><button type="button" autoFocus className="btn secondary" disabled={busy} onClick={() => closeConfirmation()}>Cancel</button>
+          <button className="btn" disabled={busy || (roundAction && (connectionLost || deadlineReached))}>{busy ? "Working…" : confirmations[confirm][2]}</button></div></form>
     </dialog>}
   </div>;
 }

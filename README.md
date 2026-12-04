@@ -38,11 +38,13 @@ Open the printed local URL. Add `/host` to it and sign in with the value you set
 
 ## Run the 20-minute game
 
-- **First 2 minutes.** Project `/leaderboard` and select **Enter full screen**. Students can scan the QR and join immediately. Open the waiting room to prepare the round and demonstrate a match using “Swap favorite movies”, Bea and Ratatouille.
+- **First 2 minutes.** Open the waiting room to display the join QR, project `/leaderboard`, and select **Enter full screen**. Students using a saved link can check in even while the previous finalists are on screen. Their card opens automatically when the host starts. Demonstrate a match using “Swap favorite movies”, Bea and Ratatouille.
 - **Next 15 minutes.** Set the scoring duration and number of prize spots (defaults are 15 minutes and three prizes), then start. Each player can earn one point per prompt. Ask players to meet a different person for each square. Each pair can use the same conversation on its own two cards. A selfie is optional. The projector updates every five seconds.
-- **Last 3 minutes.** The server closes scoring at the deadline. Use **Next** if the prize results span multiple pages. If a tie spans the final prize cutoff, draw among the players marked for the remaining spots. Ask everyone to open **My keepsake**, finish any conversations they started and save their image.
+- **Last 3 minutes.** The server closes scoring at the deadline. Use **Next** if the prize results span multiple pages. If a tie spans the final prize cutoff, draw among the players marked for the remaining spots. Ask everyone to open **My keepsake**, finish any conversations they started and save their image. The projector keeps showing the finalists until you open the next waiting room.
 
-Before the event, try a complete round in the fellowship hall with the projector, an iPhone using Safari and an Android phone using Chrome. Test QR entry over venue Wi-Fi, a point earned on each phone, canceling and taking a selfie, refreshing, closing scoring and opening a downloaded keepsake in Photos or Gallery. After rehearsal, open a **new waiting room** for the event.
+The host countdown follows the server clock. If the host desk loses its connection, it keeps your prompt edits and shows the last round update. Use **Retry** when the connection returns. Players should keep their tab open during an outage. A point must reach the server before the buzzer, and their conversation can still go into their keepsake.
+
+Before the event, try a complete round in the fellowship hall with the projector, an iPhone using Safari and an Android phone using Chrome. From the back row, scan the QR and read the last finalist’s name, score and prize label. On each phone, earn a point, cancel and retake a selfie, refresh, and open the saved keepsake in Photos or Gallery. After rehearsal, open a **new waiting room** for the event.
 
 ## Production and future releases
 

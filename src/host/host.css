@@ -27,6 +27,7 @@
 .host-shell .host-notice{margin:0 0 1rem}
 .host-shell .notice{border:1px solid #cbba8b;background:#faf1d6;color:#493c26;border-radius:8px;padding:.8rem 1rem}
 .host-shell .host-error,.host-shell .host-validation{background:#fbebe4;border-color:#cd9d8d;color:#653a30}
+.host-connection{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
 .host-shell .host-round{display:grid;grid-template-columns:1.3fr 1fr;padding:clamp(1rem,2.2vw,1.7rem);gap:1.2rem 2.5rem}
 .host-round-status>p:not(.eyebrow),.host-section-head>div>p:not(.eyebrow),.host-header>p:not(.eyebrow){
   color:var(--host-muted);margin-top:.55rem;line-height:1.48

@@ -91,6 +91,24 @@ test('sessions, public projections, and draft structure and revision', async t =
   assert.equal((await call('host/logout',{},host)).status,200);
   assert.equal((await call('host',undefined,host)).status,401);
 });
+
+test('every authenticated host snapshot includes the current server time', async t => {
+  const {sql,call,login} = fixture(); t.after(() => sql.close());
+  const session = await login();
+  async function snapshot(path: string, body?: unknown, method?: string) {
+    const before = Date.now();
+    const response = await call(path,body,session,method);
+    assert.equal(response.status,200);
+    assert.ok(Number.isInteger(response.data.serverNow));
+    assert.ok(response.data.serverNow >= before && response.data.serverNow <= Date.now());
+    return response.data;
+  }
+  const initial = await snapshot('host');
+  const saved = await snapshot('host/draft',{draft:initial.draft,revision:initial.revision},'PUT');
+  const lobby = await snapshot('host/lobby',{});
+  await snapshot('host/start',{minutes:1,prizes:1,revision:saved.revision});
+  await snapshot('host/end',{roundId:lobby.round.id});
+});
 test('unique claims, private data, rankings and idempotent acknowledgement after the deadline', async t => {
   const {sql,call,login,join} = fixture(); t.after(() => sql.close());
   const host = await login();

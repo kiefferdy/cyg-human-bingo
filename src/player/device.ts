@@ -16,6 +16,7 @@ export type Album = {
   nickname: string;
   round: Round;
   when: number;
+  participated?: boolean;
 };
 export type Device = {
   last: GameState | null;
@@ -27,6 +28,11 @@ export type Device = {
 export const albumKey = (roundId: string, playerId: string) => JSON.stringify([roundId, playerId]);
 export const memoryKey = (album: string, promptId: string) => JSON.stringify([album, promptId]);
 export const blankDevice = (): Device => ({last: null, albums: {}, memories: {}});
+export function currentRoundAlbum(device: Device): Album | undefined {
+  const game = device.last;
+  if (!game?.player || !game.round || game.round.phase === 'lobby') return;
+  return device.albums[albumKey(game.round.id,game.player.id)];
+}
 export const newMemory = (album: string, prompt: Prompt): Memory => ({
   key: memoryKey(album, prompt.id), album, promptId: prompt.id, partner: '', answer: '',
   photo: null, status: 'draft', when: Date.now()

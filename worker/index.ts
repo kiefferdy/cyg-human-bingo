@@ -1,5 +1,5 @@
 import { draftSizeMessage, maxRequestBytes, seedPrompts, validPromptId, validateDeck } from '../shared/domain';
-import type { Prompt, Round } from '../shared/domain';
+import type { HostState, Prompt, Round } from '../shared/domain';
 
 interface Env {
   DB: D1Database;
@@ -119,9 +119,9 @@ async function readDraft(db: D1Database): Promise<Draft> {
   if (!row) throw new Error('Settings migration missing');
   return {draft:row.draft ? JSON.parse(row.draft) : seedPrompts,revision:row.revision};
 }
-async function hostState(db: D1Database) {
+async function hostState(db: D1Database): Promise<HostState> {
   const [draft,round] = await Promise.all([readDraft(db),currentRound(db)]);
-  return {...draft,round};
+  return {...draft,round,serverNow:Date.now()};
 }
 async function gameState(db: D1Database, player: Player|null) {
   const round = await currentRound(db);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { reducePhoto } from './media';
 import type { GameState } from '../../shared/domain';
 import { api, ApiError } from '../api';
-import { type Album, type Device, type Memory, albumKey, blankDevice, closeDraft, eraseAlbum, hasText, readDevice, started, writeDevice } from './device';
+import { type Album, type Device, type Memory, albumKey, blankDevice, closeDraft, currentRoundAlbum, eraseAlbum, hasText, readDevice, started, writeDevice } from './device';
 
 export function usePlayer() {
   const [device,setDevice] = useState<Device>(blankDevice);
@@ -125,19 +125,24 @@ export function usePlayer() {
       } else if (mounted.current) { setConnected(false); }
     } finally { inFlight.current.delete(entry.key); }
   }
+  function recordParticipation(device: Device, game: GameState | null) {
+    const {albums} = device;
+    if (!game?.player || !game.round || game.round.phase === 'lobby') return albums;
+    const key = albumKey(game.round.id,game.player.id);
+    const old = albums[key];
+    // Older versions also stored albums for people who arrived after the buzzer.
+    const participated = game.round.phase === 'playing' || old?.participated || old?.round.phase === 'playing'
+      || game.claimed.length > 0 || Object.values(device.memories).some(row=>row.album===key && started(row));
+    if (!participated || (old?.participated && JSON.stringify(old.round) === JSON.stringify(game.round))) return albums;
+    const album: Album = {key,playerId:game.player.id,nickname:game.player.nickname,round:game.round,when:old?.when ?? Date.now(),participated:true};
+    void persist('albums',album);
+    return {...albums,[key]:album};
+  }
   function applyGame(game: GameState) {
     offset.current = game.serverNow-Date.now();
     setClockOffset(offset.current);
-    let albums = current.current.albums;
+    const albums = recordParticipation(current.current,game);
     const key = game.round && game.player ? albumKey(game.round.id,game.player.id) : null;
-    if (key && game.player && game.round) {
-      const old = albums[key];
-      const album: Album = {key,playerId:game.player.id,nickname:game.player.nickname,round:game.round,when:old?.when || Date.now()};
-      if (!old || JSON.stringify(old.round) !== JSON.stringify(album.round)) {
-        albums = {...albums,[key]:album};
-        void persist('albums',album);
-      }
-    }
     const previous = current.current.last;
     change({...current.current,last:game,albums});
     if (!previous || JSON.stringify({...previous,serverNow:0}) !== JSON.stringify({...game,serverNow:0})) {
@@ -209,11 +214,10 @@ export function usePlayer() {
     const recheck = () => { if (active && hydrated && !document.hidden) void refresh(); };
     function schedule() {
       if (!active) return;
-      const phase = current.current.last?.round?.phase;
       timer = window.setTimeout(async () => {
         if (active && !document.hidden) await refresh();
         schedule();
-      },phase === 'playing' || phase === 'ended' ? 13000 : 5000);
+      },currentRoundAlbum(current.current) ? 13000 : 5000);
     }
     async function init() {
       try {
@@ -221,7 +225,11 @@ export function usePlayer() {
         if (active) {
           offset.current = stored.clockOffset || 0;
           setClockOffset(offset.current);
-          change(stored);
+          // Recover legacy live snapshots and claims before a fresh poll can replace them.
+          const albums = recordParticipation(stored,stored.last);
+          const savedMemories = new Set(Object.values(stored.memories).filter(started).map(row=>row.album));
+          const kept = Object.values(albums).filter(a=>a.participated || a.round.phase==='playing' || savedMemories.has(a.key));
+          change({...stored,albums:Object.fromEntries(kept.map(a=>[a.key,a]))});
           for (const entry of Object.values(stored.memories)) {
             if (entry.photo instanceof File) {
               void preparePhoto(entry.key,entry.photo,null).catch(() => {

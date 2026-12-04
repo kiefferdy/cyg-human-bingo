@@ -25,12 +25,14 @@ function Rankings({ rows, winners }: { rows: Standing[]; winners?: Set<string> }
   }, [rows])
 
   return <table className="stage-table">
-    <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Points</th></tr></thead>
+    <thead><tr><th scope="col">Rank</th><th scope="col">Player</th>{winners && <th scope="col" className="stage-prize-column">Prize result</th>}<th scope="col">Points</th></tr></thead>
     <tbody ref={table}>{rows.map(row => <tr key={row.nickname} data-name={row.nickname}>
-      <td>{row.rank}{winners && (winners.has(row.nickname)
-        ? <small className="stage-winner">Winner</small>
-        : <small className="stage-tied">Tied for draw</small>)}</td>
-      <td>{row.nickname}</td><td>{row.score}</td>
+      <td>{row.rank}</td>
+      <td>{row.nickname}</td>
+      {winners && <td>{winners.has(row.nickname)
+        ? <span className="stage-winner">Winner</span>
+        : <span className="stage-tied">Tied for draw</span>}</td>}
+      <td>{row.score}</td>
     </tr>)}</tbody>
   </table>
 }
@@ -112,6 +114,10 @@ export default function Projector() {
     <div className="stage-inner">
       <div className="stage-heading">
         <div><p className="eyebrow">Light Up Bingo</p><h1>{ended ? 'Final standings' : 'Live leaderboard'}</h1></div>
+        {ended && <aside className="stage-reminder">
+          <img src="/parol.webp" alt=""/>
+          <div><h2>Save your keepsake</h2><p>Open My keepsake on your phone.</p></div>
+        </aside>}
         {live && <div className="stage-clock"><small>Time left</small><strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></div>}
         <button type="button" className="stage-full" onClick={toggleFullScreen}>{fullScreen ? 'Exit full screen' : 'Enter full screen'}</button>
       </div>
@@ -120,7 +126,7 @@ export default function Projector() {
         {fullError && <span>{fullError}</span>}
         {!error && live && seconds === 0 && <span>Confirming the final scores…</span>}
       </div>
-      <div className="stage-columns">
+      <div className={ended ? 'stage-finals' : 'stage-columns'}>
         <div className="stage-scores">
           {rows.length > 0 ? (ended && round ? <FinalRankings key={round.id} standings={rows} prizes={round.prizes}/>
             : <Rankings rows={rows.slice(0, pageSize)}/>) :
@@ -129,10 +135,10 @@ export default function Projector() {
               <p>{!data ? 'Loading the event.' : ended ? 'Players can still save their keepsakes.' : live ? 'The first confirmed point will appear here.' : 'Scan the code and choose a nickname before the host starts.'}</p>
             </div>}
         </div>
-        <aside className="stage-join">
-          {ended ? <><img className="stage-art" src="/parol.webp" alt=""/><h2>Save your keepsake</h2><p>Open My keepsake on your phone to save the people and stories you collected.</p></> :
-            <><h2>Scan to play</h2>{qr && <img className="stage-qr" src={qr} alt="QR code to join Light Up Bingo"/>}<a className="stage-url" href={joinUrl}>{new URL(joinUrl).host}</a></>}
-        </aside>
+        {!ended && <aside className="stage-join">
+          <h2>Scan to play</h2>{qr && <img className="stage-qr" src={qr} alt="QR code to join Light Up Bingo"/>}
+          <a className="stage-url" href={joinUrl}>{new URL(joinUrl).host}</a>
+        </aside>}
       </div>
     </div>
   </section>

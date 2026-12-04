@@ -99,8 +99,8 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
   const secret = process.env.E2E_HOST_SECRET;
   if (!secret) throw new Error('Set E2E_HOST_SECRET to the local test server’s host password.');
   const origin = new URL(baseURL).origin;
-  const contexts = await Promise.all([320,375,1024].map(width => browser.newContext({baseURL,viewport:{width,height:850},acceptDownloads:true})));
-  const [first,second,projector] = await Promise.all(contexts.map(context => context.newPage()));
+  const contexts = await Promise.all([320,375,1024,390,320].map(width => browser.newContext({baseURL,viewport:{width,height:850},acceptDownloads:true})));
+  const [first,second,projector,observer,lateArrival] = await Promise.all(contexts.map(context => context.newPage()));
   const suffix = randomUUID().slice(0,7);
   const alice = 'Alex '+suffix, bo = 'Bo '+suffix;
   const rehearsal = 'Trade a snack recommendation';
@@ -132,7 +132,7 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       expect(reset.status()).toBe(200);
       await host.reload();
       await openLobby(host);
-      await Promise.all([join(first,alice),join(second,bo)]);
+      await Promise.all([join(first,alice),join(second,bo),join(observer,'Jo '+suffix)]);
       await phoneFits(first);
       await projector.goto('/leaderboard');
       await expect(projector.getByAltText('QR code to join Light Up Bingo')).toBeVisible();
@@ -166,7 +166,7 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await host.getByLabel('Detail to remember').fill(answerLabel);
       await saveDraft(host);
       await start(host,26);
-      await Promise.all([first,second].map(p => expect(p.locator('.pl-square')).toHaveCount(26,{timeout:12_000})));
+      await Promise.all([first,second,observer].map(p => expect(p.locator('.pl-square')).toHaveCount(26,{timeout:12_000})));
       await expect(first.locator('.pl-square').nth(1)).toContainText(rehearsal);
       await expect(second.locator('.pl-square').last()).toContainText(extraPrompt);
       await phoneFits(first);
@@ -250,9 +250,25 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       expect(JSON.stringify(snapshot)).not.toContain(privateAnswer);
       await Promise.all([verifyKeepsake(first,privatePartner,privateAnswer,false),verifyKeepsake(second,'Second private friend','Puto and cheese',true)]);
     });
+    await test.step('distinguish a returning zero-point player from a student joining after cutoff', async () => {
+      await observer.reload();
+      await expect(observer.getByRole('heading',{name:'Time’s up'})).toBeVisible();
+      await expect(observer.getByRole('group',{name:'Round progress'})).toContainText('0 / 26');
+      await lateArrival.goto('/');
+      await lateArrival.getByLabel('Your leaderboard nickname').fill('Pia '+suffix);
+      await lateArrival.getByRole('button',{name:'Join game'}).click();
+      const welcome = lateArrival.getByText('You’re checked in. Your card will open here when the host starts a round.');
+      await expect(welcome).toBeVisible();
+      await lateArrival.reload();
+      await expect(welcome).toBeVisible();
+      await expect(lateArrival.getByRole('button',{name:'Check for start'})).toBeVisible();
+      await expect(lateArrival.locator('.pl-square')).toHaveCount(0);
+      await expect(projector.getByRole('row').filter({hasText:alice})).toContainText('Tied for draw');
+    });
     await test.step('the subsequent round starts with fresh scores and preserves the previous album', async () => {
       await openLobby(host);
       await start(host,25);
+      await expect(lateArrival.locator('.pl-square')).toHaveCount(25,{timeout:10_000});
       await first.reload();
       await expect(first.getByRole('button',{name:new RegExp(nextEdition)})).toBeVisible();
       await expect(first.getByRole('button',{name:new RegExp(extraPrompt)})).toHaveCount(0);

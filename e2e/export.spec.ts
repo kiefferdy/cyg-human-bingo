@@ -109,7 +109,7 @@ test('the gallery identifies an unreadable photo and downloads every numbered pa
   const player = {id:'guest',nickname:'Ada'}
   await page.route('**/api/game',route=>route.fulfill({json:{round,player,claimed:[],serverNow:now}}))
   await page.goto('/')
-  await page.getByRole('button',{name:'My keepsake'}).waitFor()
+  await page.getByRole('button',{name:'Check for start'}).waitFor()
   await page.evaluate(async ({round,player})=>{
     const storageUrl = new URL('/src/player/device.ts',location.href).href
     const {albumKey,newMemory,writeDevice} = await import(storageUrl) as typeof import('../src/player/device')
