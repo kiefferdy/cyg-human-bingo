@@ -80,7 +80,7 @@ test('the current draft previews without writing to the server or creating parti
   await expect(view.getByLabel(prompts[25].detail)).toHaveAttribute('placeholder', prompts[25].example);
   await expect(view.getByLabel('Partner’s nickname')).toHaveAttribute('readonly', '');
   await expect(view.getByRole('button', { name: /Claim 1 point/ })).toBeDisabled();
-  await view.getByRole('button', { name: 'Add optional selfie' }).click();
+  await expect(view.getByRole('group', { name: 'Selfie (optional)' })).toBeVisible();
   await expect(view.getByLabel('Take a selfie')).toBeDisabled();
   await expect(view.getByLabel('Choose an existing photo')).toBeDisabled();
   await view.getByRole('button', { name: 'Back to card' }).click();
@@ -185,7 +185,6 @@ test('a phone editor keeps its draft, sticky save and focus through a preview', 
   await expect(preview.locator('.pl-square')).toHaveCount(25);
   await shot('phone-preview-overview');
   await preview.getByRole('button', { name: /Phone draft still here/ }).click();
-  await preview.getByRole('button', { name: 'Add optional selfie' }).click();
   await expect(preview.getByLabel('Choose an existing photo')).toBeDisabled();
   await shot('phone-preview-detail');
   await preview.getByLabel('Choose an existing photo').scrollIntoViewIfNeeded();

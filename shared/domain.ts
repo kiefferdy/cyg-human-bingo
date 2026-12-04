@@ -23,6 +23,12 @@ export interface GameState {
   serverNow: number
 }
 export interface HostState { draft: Prompt[]; revision: number; round: Round | null; serverNow: number }
+export interface HostRoster {
+  players: { id: string; nickname: string; score: number }[]
+  rosterToken: string
+  scoringOpen: boolean
+  scoreRound: { id: string; sequence: number } | null
+}
 export interface Standing { rank: number; nickname: string; score: number }
 export interface LeaderboardState { round: Omit<Round,'prompts'> | null; standings: Standing[]; serverNow: number }
 export const kindLabels: Record<PromptKind, string> = {

@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { fieldNames, mergeDrafts, type EditableField } from "./merge";
 import DeckList, { rowButton, shortKinds } from "./DeckList";
 import CardPreview from "./CardPreview";
+import Players from "./Players";
 import { useDeckView } from "./useDeckView";
 import "./host.css";
 
@@ -29,7 +30,7 @@ function OrganizerSignIn({ login, busy, notice }: {
   const [secret, setSecret] = useState("");
   return <div className="wrap host-shell host-login">
     <div className="host-header"><p className="eyebrow">CYG Fellowship</p><h1>Organizer sign-in</h1>
-      <p>Manage the round and edit the prompts for Light Up Bingo.</p></div>
+      <p>Manage rounds, prompts, and players for Light Up Bingo.</p></div>
     <form className="panel host-login-form" onSubmit={e => { e.preventDefault(); login(secret); }}>
       <label className="field" htmlFor="host-key">Organizer password
         <input id="host-key" type="password" name="password" autoComplete="current-password" required
@@ -74,6 +75,7 @@ function PromptPreview({ prompt }: { prompt: Prompt }) {
 
 export default function Host() {
   const [gate, setGate] = useState<"loading"|"locked"|"ready"|"failed">("loading");
+  const [tab, setTab] = useState<"prompts"|"players">("prompts");
   const [base, setBase] = useState<HostState | null>(null);
   const [draft, setDraft] = useState<Prompt[]>([]);
   const [selected, setSelected] = useState("");
@@ -177,6 +179,11 @@ export default function Host() {
       else (roundHeading.current ?? document.getElementById("host-key"))?.focus();
     });
   }, []);
+  const expireSession = useCallback(() => {
+    setGate("locked");
+    closeConfirmation(() => document.getElementById("host-key"));
+    setNotice({ text: "Your sign-in expired. Sign in again to continue with your edits.", error: true });
+  }, [closeConfirmation]);
 
   const fetchInitial = useCallback(async () => {
     setGate("loading"); setNotice(null);
@@ -225,14 +232,12 @@ export default function Host() {
     } catch (e) {
       if (pendingPoll.current !== request) return;
       if (e instanceof ApiError && e.status === 401) {
-        setGate("locked");
-        closeConfirmation(() => document.getElementById("host-key"));
-        setNotice({ text: "Your sign-in expired. Sign in again to continue with your edits.", error: true });
+        expireSession();
       } else setConnectionLost(true);
     } finally {
       if (pendingPoll.current === request) pendingPoll.current = null;
     }
-  }, [updateRound, closeConfirmation]);
+  }, [updateRound, expireSession]);
   useEffect(() => {
     if (gate !== "ready") return;
     const offline = () => { pendingPoll.current = null; setConnectionLost(true); };
@@ -357,7 +362,7 @@ export default function Host() {
     void run(async () => {
       if (!base) return;
       if (confirm === "logout") {
-        await api("/api/host/logout","POST",{}); setBase(null); setDraft([]); setLatest(null); setChoices({}); setGate("locked");
+        await api("/api/host/logout","POST",{}); setBase(null); setDraft([]); setLatest(null); setChoices({}); setTab("prompts"); setGate("locked");
       } else if (confirm === "lobby" || confirm === "end") {
         const s = await api<HostState>(confirm === "lobby" ? "/api/host/lobby" : "/api/host/end","POST", confirm === "end" ? { roundId:round?.id } : {});
         if (dirty) updateRound(s); else adopt(s);
@@ -395,7 +400,7 @@ export default function Host() {
     start: ["Start the round?", `Players will have ${minutes} minutes and the same ${countLabel(draft.length,"prompt")} on their cards. This round has ${countLabel(Number(prizes),"prize place")}.`, "Start round"]
   };
 
-  return <div ref={shell} className={"wrap host-shell" + (deckView.editing && prompt ? " is-editing" : "")}>
+  return <div ref={shell} className={"wrap host-shell" + (tab === "prompts" && deckView.editing && prompt ? " is-editing" : "")}>
     <header className="host-header"><div><p className="eyebrow">CYG Fellowship</p><h1>Organizer desk</h1></div>
       <button className="btn quiet" disabled={busy} onClick={e => openConfirmation("logout", e.currentTarget)}>Sign out</button></header>
     {notice && !confirm && <p className={'notice host-notice' + (notice.error ? " host-error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
@@ -420,7 +425,7 @@ export default function Host() {
           <button className="btn" disabled={busy || connectionLost || dirty || !!latest || !!issues.length || !settingsValid}>Start round</button>
           {dirty && <small>Save your draft to start with these prompts.</small>}
           {issues.length > 0 && <button type="button" className="host-review" onClick={() => {
-            setShowIssues(true); requestAnimationFrame(() => document.getElementById("host-validation")?.focus());
+            setTab("prompts"); setShowIssues(true); requestAnimationFrame(() => document.getElementById("host-validation")?.focus());
           }}>Review {issues.length === 1 ? "1 deck issue" : issues.length + " deck issues"}</button>}
         </form> : round?.phase === "playing" ? <button className="btn secondary" disabled={busy || deadlineReached || connectionLost} onClick={e => openConfirmation("end", e.currentTarget)}>End round early</button> :
           <button className="btn" disabled={busy || connectionLost} onClick={e => openConfirmation("lobby", e.currentTarget)}>{round ? "Open next waiting room" : "Open waiting room"}</button>}
@@ -430,7 +435,22 @@ export default function Host() {
         <li><strong>15 min · Mingle.</strong> Start the timer. Invite students to try a different prompt if they get stuck.</li>
         <li><strong>3 min · Host-led wrap-up.</strong> Recognize the winners and give everyone a moment to finish and save their keepsake.</li></ol></details>
     </section>
-    <section className="host-editor" aria-labelledby="host-editor-title">
+    <div className="host-tabs" role="tablist" aria-label="Organizer tools">
+      {(["prompts","players"] as const).map((name,index,tabs) =>
+        <button type="button" key={name} id={"host-tab-"+name} role="tab" aria-selected={tab===name}
+          aria-controls={"host-panel-"+name} tabIndex={tab===name ? 0 : -1} onClick={() => setTab(name)}
+          onKeyDown={e => {
+            if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+            e.preventDefault();
+            const next = e.key==="Home" ? tabs[0] : e.key==="End" ? tabs[1] : tabs[1-index];
+            setTab(next); document.getElementById("host-tab-"+next)?.focus();
+          }}>{name==="prompts" ? "Prompts" : "Players"}</button>)}
+    </div>
+    <div role="tabpanel" id="host-panel-players" aria-labelledby="host-tab-players" hidden={tab!=="players"}>
+      {tab==="players" && <Players scoring={round?.phase==="playing"} disconnected={connectionLost} onExpire={expireSession}/>}
+    </div>
+    <div role="tabpanel" id="host-panel-prompts" aria-labelledby="host-tab-prompts" hidden={tab!=="prompts"}>
+    {tab==="prompts" && <section className="host-editor" aria-labelledby="host-editor-title">
       <div className="host-section-head"><div className="host-editor-copy"><p className="eyebrow">Next round</p><h2 id="host-editor-title">Prompt editor</h2>
         <p>{round?.phase === "playing" ? "Edits apply to the next round. Players keep their current cards." : "Choose the prompts players will use when you start the round."}</p></div>
         <button type="button" className="btn quiet host-back" onClick={deckView.backToList}>Back to prompts</button>
@@ -480,7 +500,7 @@ export default function Host() {
           <PromptPreview prompt={prompt}/>
         </article>}
       </div>
-    </div></section>
+    </div></section>}</div>
     {deckView.preview && <CardPreview draft={draft} onClose={deckView.closePreview} activeId={deckView.previewPromptId} onNavigate={deckView.setPreviewPrompt}/>}
     {confirm && <dialog className="host-dialog" ref={confirmBox} onCancel={e => { e.preventDefault(); if (!busy) closeConfirmation(); }} aria-labelledby="host-dialog-title">
       <form onSubmit={confirmAction}><h2 id="host-dialog-title">{confirmations[confirm][0]}</h2><p>{confirmations[confirm][1]}</p>

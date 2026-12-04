@@ -46,7 +46,7 @@ async function submitClaim(page: Page) {
   const resp = await accepted;
   expect(resp.status()).toBe(200);
   const sent = resp.request().postDataJSON();
-  expect(Object.keys(sent).sort()).toEqual(['answerLength','partnerLength','promptId','roundId']);
+  expect(Object.keys(sent).sort()).toEqual(['answerLength','partnerLength','playerId','promptId','roundId']);
   expect(sent.answerLength).toBeGreaterThan(0);
   expect(sent.partnerLength).toBeGreaterThan(0);
   await expect(page.locator('.pl-square.pl-done')).toHaveCount(1);
@@ -218,7 +218,6 @@ test('organizer rehearsal, two-device scoring, private keepsakes and the next de
       await second.getByRole('button',{name:new RegExp(extraPrompt)}).click();
       await second.getByLabel('Partner’s nickname').fill('Second private friend');
       await second.getByLabel(answerLabel).fill('Puto and cheese');
-      await second.getByRole('button',{name:'Add optional selfie'}).click();
       await second.getByLabel('Choose an existing photo').setInputFiles(await photoFixture(second));
       await expect(second.getByAltText('Your selected keepsake photo')).toBeVisible();
       await submitClaim(second);

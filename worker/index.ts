@@ -1,5 +1,5 @@
 import { draftSizeMessage, maxRequestBytes, seedPrompts, validPromptId, validateDeck } from '../shared/domain';
-import type { HostState, Prompt, Round } from '../shared/domain';
+import type { HostRoster, HostState, Prompt, Round } from '../shared/domain';
 
 interface Env {
   DB: D1Database;
@@ -23,6 +23,9 @@ const PLAYER_TTL = 14 * 24 * 60 * 60;
 const HOST_TTL = 12 * 60 * 60;
 const NOW = "(1000 * CAST(strftime('%s', 'now') AS INTEGER) + CAST(substr(strftime('%f', 'now'), 4, 3) AS INTEGER))";
 const LATEST = '(SELECT MAX(sequence) FROM rounds)';
+const SCORING_OPEN = `EXISTS (SELECT 1 FROM rounds WHERE sequence=${LATEST} AND phase='playing' AND ends_at>${NOW})`;
+const LAST_SCORING_ROUND = 'FROM rounds WHERE starts_at IS NOT NULL ORDER BY sequence DESC LIMIT 1';
+const REGISTERED_IDS = "(SELECT COALESCE(group_concat(id, ','), '') FROM (SELECT id FROM players ORDER BY id))";
 const encoder = new TextEncoder();
 
 class GameError extends Error {
@@ -123,6 +126,47 @@ async function hostState(db: D1Database): Promise<HostState> {
   const [draft,round] = await Promise.all([readDraft(db),currentRound(db)]);
   return {...draft,round,serverNow:Date.now()};
 }
+async function hostRoster(db: D1Database): Promise<HostRoster> {
+  const [list,round] = await db.batch([
+    db.prepare(`SELECT p.id,p.nickname,(SELECT COUNT(*) FROM claims c WHERE c.player_id=p.id
+      AND c.round_id=(SELECT id ${LAST_SCORING_ROUND})) AS score FROM players p ORDER BY p.nickname_key,p.id`),
+    db.prepare(`SELECT id,sequence,${SCORING_OPEN} AS scoringOpen ${LAST_SCORING_ROUND}`)
+  ]);
+  const players = list.results as HostRoster['players'];
+  const latest = round.results[0] as {id:string;sequence:number;scoringOpen:number} | undefined;
+  const ids = players.map(p => p.id).sort().join(',');
+  return {players,rosterToken:await tokenHash(ids),scoringOpen:Boolean(latest?.scoringOpen),
+    scoreRound:latest ? {id:latest.id,sequence:latest.sequence} : null};
+}
+
+async function removePlayers(db: D1Database, clear: boolean, data: Record<string,unknown>) {
+  let target: string, scope: string, outstandingClaims: string;
+  if (clear) {
+    if (data.confirmation !== 'CLEAR') throw new GameError(400,'Type CLEAR to confirm.');
+    const reviewed = textField(data.rosterToken,64,'the reviewed roster');
+    const snapshot = await db.prepare(`SELECT ${REGISTERED_IDS} AS ids`).first<{ids:string}>();
+    if (!snapshot || await tokenHash(snapshot.ids) !== reviewed) throw new GameError(409,'The registered players changed. Review the updated roster and confirm again.');
+    target = snapshot.ids;
+    // Test the same membership again inside the write transaction, including same-count replacements.
+    scope = `${REGISTERED_IDS}=?`;
+    outstandingClaims = 'SELECT 1 FROM claims';
+  } else {
+    target = textField(data.playerId,64,'a registered player ID');
+    scope = 'id=?';
+    outstandingClaims = 'SELECT 1 FROM claims WHERE player_id=players.id';
+  }
+  const eligible = `SELECT id FROM players WHERE ${scope} AND NOT ${SCORING_OPEN}`;
+  const [,removed] = await db.batch([
+    db.prepare(`DELETE FROM claims WHERE player_id IN (${eligible})`).bind(target),
+    db.prepare(`DELETE FROM players WHERE id IN (${eligible}) AND NOT EXISTS (${outstandingClaims}) RETURNING id`).bind(target),
+  ]);
+  const roster = await hostRoster(db);
+  if (!removed.results.length) {
+    if (roster.scoringOpen) throw new GameError(409,'Players can only be removed when scoring is closed.');
+    throw new GameError(409,clear ? 'The registered players changed. Review the updated roster and confirm again.' : 'This player is no longer registered. Review the updated roster.');
+  }
+  return json(roster);
+}
 async function gameState(db: D1Database, player: Player|null) {
   const round = await currentRound(db);
   const rows = round && player ? (await db.prepare('SELECT prompt_id FROM claims WHERE round_id=? AND player_id=?').bind(round.id,player.id).all<{prompt_id:string}>()).results : [];
@@ -163,6 +207,7 @@ async function join(request: Request, db: D1Database, body: Record<string,unknow
 async function claim(request: Request, db: D1Database, data: Record<string,unknown>): Promise<Response> {
   const player = await playerFor(request,db);
   if (!player) throw new GameError(401,'Join the game first.');
+  if (data.playerId !== undefined && data.playerId !== player.id) throw new GameError(403,'This conversation belongs to a different registration.');
   const roundId = textField(data.roundId,64,'a round ID');
   const id = textField(data.promptId,64,'a prompt ID');
   // The trust-based game checks required-field lengths without collecting their contents.
@@ -172,8 +217,9 @@ async function claim(request: Request, db: D1Database, data: Record<string,unkno
   const insert = db.prepare(`INSERT INTO claims (round_id,player_id,prompt_id)
     SELECT r.id,?,? FROM rounds AS r
     WHERE r.id=? AND r.sequence=${LATEST} AND r.phase='playing' AND ${NOW}<r.ends_at
+      AND EXISTS (SELECT 1 FROM players WHERE id=?)
       AND EXISTS (SELECT 1 FROM json_each(r.prompts) WHERE json_extract(value,'$.id')=?)
-    ON CONFLICT(round_id,player_id,prompt_id) DO NOTHING`).bind(player.id,id,roundId,id);
+    ON CONFLICT(round_id,player_id,prompt_id) DO NOTHING`).bind(player.id,id,roundId,player.id,id);
   const lookup = db.prepare('SELECT 1 FROM claims WHERE round_id=? AND player_id=? AND prompt_id=?').bind(roundId,player.id,id);
   const [,accepted] = await db.batch([insert,lookup]);
   if (accepted.results.length) return json({accepted:true,promptId:id});
@@ -242,7 +288,8 @@ async function hostMutation(path: string, db: D1Database, data: Record<string,un
 const routes: Record<string,string> = {
   '/api/game':'GET','/api/join':'POST','/api/claims':'POST','/api/leaderboard':'GET','/api/host':'GET',
   '/api/host/login':'POST','/api/host/logout':'POST','/api/host/draft':'PUT','/api/host/lobby':'POST',
-  '/api/host/start':'POST','/api/host/end':'POST'
+  '/api/host/start':'POST','/api/host/end':'POST','/api/host/players':'GET',
+  '/api/host/players/remove':'POST','/api/host/players/clear':'POST'
 };
 async function handle(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;
@@ -251,9 +298,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const db = env.DB;
   if (path === '/api/game') return json(await gameState(db,await playerFor(request,db)));
   if (path === '/api/leaderboard') return leaderboard(db);
-  if (path === '/api/host') {
+  if (path === '/api/host' || path === '/api/host/players') {
     await hostFor(request,db);
-    return json(await hostState(db));
+    return json(path === '/api/host/players' ? await hostRoster(db) : await hostState(db));
   }
   const data = await requestBody(request,path);
   if (path === '/api/join') return join(request,db,data);
@@ -267,6 +314,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ok:true},200,cookie(HOST_COOKIE,value,HOST_TTL));
   }
   const host = await hostFor(request,db);
+  if (path === '/api/host/players/remove' || path === '/api/host/players/clear') {
+    return removePlayers(db,path === '/api/host/players/clear',data);
+  }
   if (path === '/api/host/logout') {
     await db.prepare('DELETE FROM host_sessions WHERE session_hash=?').bind(host).run();
     return json({ok:true},200,cookie(HOST_COOKIE,'',0));

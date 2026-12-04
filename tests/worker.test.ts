@@ -11,6 +11,7 @@ const migration = readFileSync(new URL('../migrations/0001_game.sql',import.meta
 function fixture() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(migration);
+  let beforeBatch: (() => void) | undefined;
   function prepare(query: string, params: SQLInputValue[] = []) {
     const stmt = sql.prepare(query);
     return {
@@ -23,6 +24,9 @@ function fixture() {
   const db = {
     prepare,
     batch(statements: ReturnType<typeof prepare>[]) {
+      const before = beforeBatch;
+      beforeBatch = undefined;
+      before?.();
       sql.exec('BEGIN');
       try {
         const result = statements.map(s => s.all());
@@ -55,7 +59,7 @@ function fixture() {
     assert.equal(r.status,200);
     return r.session!;
   }
-  return {sql,call,login,join};
+  return {sql,call,login,join,beforeNextBatch: (callback: () => void) => { beforeBatch = callback; }};
 }
 test('sessions, public projections, and draft structure and revision', async t => {
   const {sql,call,login,join} = fixture(); t.after(() => sql.close());
@@ -223,4 +227,100 @@ test('the draft save byte limit includes the UTF-8 text and JSON envelope', asyn
   const stored = (await call('host',undefined,host)).data;
   assert.equal(stored.revision,1);
   assert.equal(stored.draft[0].instruction,'星'.repeat(100));
+});
+
+test('host roster includes all registrations, counts the last scoring round, and removes a player across rounds', async t => {
+  const {sql,call,login,join} = fixture(); t.after(() => sql.close());
+  const host = await login(), otherHost = await login();
+  const zoe = await join('Zoey'), amy = await join('amy');
+  await join('Bea');
+  const list = async () => (await call('host/players',undefined,host)).data;
+  const initial = await list();
+  assert.equal(initial.scoreRound,null);
+  assert.equal(initial.scoringOpen,false);
+  assert.deepEqual(initial.players.map((p: any) => [p.nickname,p.score]),[['amy',0],['Bea',0],['Zoey',0]]);
+  assert.deepEqual(Object.keys(initial.players[0]).sort(),['id','nickname','score']);
+  const playerId = initial.players[2].id;
+  const remove = () => call('host/players/remove',{playerId},host);
+  const start = async () => (await call('host/start',{minutes:15,prizes:1,revision:0},otherHost)).data.round;
+  const score = (roundId: string, promptId: string, session: string) =>
+    call('claims',{roundId,promptId,partnerLength:1,answerLength:1},session);
+  for (const path of ['host/players','host/players/remove','host/players/clear']) {
+    const body = path==='host/players' ? undefined : {};
+    assert.equal((await call(path,body)).status,401);
+    assert.equal((await call(path,body,zoe)).status,401);
+  }
+  assert.equal((await call('host/players/remove',{playerId},host,'POST','https://else.test')).status,403);
+  const first = await start();
+  assert.deepEqual((await list()).scoreRound,{id:first.id,sequence:1});
+  assert.ok((await list()).scoringOpen);
+  assert.equal((await score(first.id,seedPrompts[0].id,zoe)).status,200);
+  assert.equal((await remove()).status,409);
+  assert.equal((await call('host/players/clear',{rosterToken:initial.rosterToken,confirmation:'CLEAR'},host)).status,409);
+  assert.equal((await call('host/end',{roundId:first.id},otherHost)).status,200);
+  assert.equal((await call('host/lobby',{},otherHost)).status,200);
+  const lobby = await list();
+  assert.deepEqual(lobby.scoreRound,{id:first.id,sequence:1});
+  assert.equal(lobby.players[2].score,1);
+  assert.equal(lobby.scoringOpen,false);
+  const second = await start();
+  assert.equal((await list()).players[2].score,0);
+  assert.equal((await score(second.id,seedPrompts[0].id,zoe)).status,200);
+  assert.equal((await score(second.id,seedPrompts[1].id,zoe)).status,200);
+  assert.equal((await score(second.id,seedPrompts[1].id,amy)).status,200);
+  assert.equal((await call('leaderboard')).data.standings[0].nickname,'Zoey');
+  sql.prepare('UPDATE rounds SET ends_at=? WHERE id=?').run(Date.now()-1,second.id);
+  const removed = await remove();
+  assert.equal(removed.status,200);
+  assert.deepEqual(removed.data.players.map((p: any) => [p.nickname,p.score]),[['amy',1],['Bea',0]]);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM claims WHERE player_id=?').get(playerId)?.n,0);
+  assert.deepEqual((await call('leaderboard')).data.standings,[{rank:1,nickname:'amy',score:1}]);
+  assert.equal((await call('game',undefined,zoe)).data.player,null);
+  const replacement = await call('join',{nickname:'ZOEY'},zoe);
+  assert.equal(replacement.status,200);
+  assert.notEqual(replacement.data.player.id,playerId);
+  assert.deepEqual(replacement.data.claimed,[]);
+  assert.equal((await remove()).status,409);
+  const fresh = await list();
+  assert.notEqual(fresh.rosterToken,initial.rosterToken);
+  assert.equal((await call('host/players/clear',{rosterToken:initial.rosterToken,confirmation:'CLEAR'},host)).status,409);
+  assert.equal((await call('host/lobby',{},otherHost)).status,200);
+  const third = await start();
+  const replay = {playerId,roundId:third.id,promptId:seedPrompts[0].id,partnerLength:1,answerLength:1};
+  assert.equal((await call('claims',replay,replacement.session)).status,403);
+  assert.deepEqual((await call('game',undefined,replacement.session)).data.claimed,[]);
+});
+
+test('bulk confirmation is bound to exact roster membership and the scoring state at deletion', async t => {
+  const {sql,call,login,join,beforeNextBatch} = fixture(); t.after(() => sql.close());
+  const host = await login();
+  const list = async () => (await call('host/players',undefined,host)).data;
+  const clear = (rosterToken: string, confirmation = 'CLEAR') => call('host/players/clear',{rosterToken,confirmation},host);
+  const cal = await join('Cal');
+  const initial = await list();
+  assert.equal((await clear(initial.rosterToken,'clear')).status,400);
+  beforeNextBatch(() => {
+    sql.prepare('INSERT INTO players VALUES (?,?,?,?,?)').run(crypto.randomUUID(),'Ali','ali','hash',Date.now()+60000);
+  });
+  assert.equal((await clear(initial.rosterToken)).status,409);
+  const updated = await list();
+  assert.equal(updated.players.length,2);
+  assert.equal((await call('host/lobby',{},host)).status,200);
+  beforeNextBatch(() => {
+    sql.prepare("UPDATE rounds SET phase='playing',starts_at=?,ends_at=?").run(Date.now(),Date.now()+60000);
+  });
+  assert.equal((await clear(updated.rosterToken)).status,409);
+  assert.equal((await list()).players.length,2);
+  const live = (await call('game',undefined,cal)).data.round;
+  assert.equal((await call('claims',{roundId:live.id,promptId:seedPrompts[0].id,partnerLength:1,answerLength:1},cal)).status,200);
+  sql.prepare("UPDATE rounds SET phase='ended',ends_at=?").run(Date.now());
+  assert.equal((await call('host/lobby',{},host)).status,200);
+  const cleared = await clear(updated.rosterToken);
+  assert.equal(cleared.status,200);
+  assert.deepEqual(cleared.data.players,[]);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM claims').get()?.n,0);
+  assert.equal((await call('game',undefined,cal)).data.player,null);
+  assert.equal((await call('host',undefined,host)).data.round.phase,'lobby');
+  assert.equal((await call('join',{nickname:'cal'})).status,200);
+  assert.equal((await clear(updated.rosterToken)).status,409);
 });

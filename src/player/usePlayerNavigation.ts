@@ -6,7 +6,7 @@ type BoardPosition = { filter: CardFilter; stillToDo?: boolean; scroll: number; 
 type Screen =
   | { kind: 'card'; album: string; position: BoardPosition }
   | { kind: 'prompt'; album: string; promptId: string }
-  | { kind: 'keepsake'; album: string };
+  | { kind: 'keepsake'; album: string; onDevice?: boolean };
 
 function card(album = ''): Screen & { kind: 'card' } {
   return {kind:'card',album,position:{filter:'all',scroll:0,focusId:''}};
@@ -20,9 +20,10 @@ function replaceScreen(screen: Screen) {
   history.replaceState({...history.state,lightUpScreen:screen},'');
 }
 
-export function usePlayerNavigation(ready: boolean, album: string, prompts: Prompt[] | undefined, closed: boolean) {
+export function usePlayerNavigation(ready: boolean, album: string, prompts: Prompt[] | undefined, closed: boolean, registrationReset: number) {
   const [screen,setScreen] = useState<Screen>(screenFromHistory);
   const restore = useRef(true);
+  const lastReset = useRef(registrationReset);
 
   useEffect(() => {
     // The card can be much taller than the prompt replacing it at this URL.
@@ -39,8 +40,11 @@ export function usePlayerNavigation(ready: boolean, album: string, prompts: Prom
 
   useLayoutEffect(() => {
     if (!ready) return;
-    if (screen.kind !== 'keepsake' && screen.album &&
-        (screen.album !== album || (screen.kind === 'prompt' && !prompts?.some(p => p.id === screen.promptId)))) {
+    const registrationEnded = lastReset.current !== registrationReset;
+    lastReset.current = registrationReset;
+    const oldCard = screen.kind !== 'keepsake' && screen.album && screen.album !== album;
+    const missingPrompt = screen.kind === 'prompt' && !prompts?.some(p => p.id === screen.promptId);
+    if (registrationEnded || oldCard || missingPrompt) {
       const next = card(album);
       restore.current = true;
       replaceScreen(next);
@@ -71,7 +75,7 @@ export function usePlayerNavigation(ready: boolean, album: string, prompts: Prom
       window.scrollTo(0,0);
       if (screen.kind === 'keepsake') document.querySelector<HTMLElement>('.pl-gallery-cover h1')?.focus({preventScroll:true});
     }
-  },[ready,album,prompts,screen,closed]);
+  },[ready,album,prompts,screen,closed,registrationReset]);
 
   function open(next: Screen, focusId: string) {
     if (screen.kind !== 'card') return;
@@ -88,7 +92,8 @@ export function usePlayerNavigation(ready: boolean, album: string, prompts: Prom
     setScreen(next);
   }
   function setArchive(nextAlbum: string) {
-    const next: Screen = {kind:'keepsake',album:nextAlbum};
+    if (screen.kind !== 'keepsake') return;
+    const next: Screen = {...screen,album:nextAlbum};
     replaceScreen(next);
     setScreen(next);
   }
@@ -96,11 +101,13 @@ export function usePlayerNavigation(ready: boolean, album: string, prompts: Prom
     active: screen.kind === 'prompt' ? screen : null,
     view: screen.kind === 'keepsake' ? 'keepsake' : 'game',
     archive: screen.kind === 'keepsake' ? screen.album : '',
+    onDevice: screen.kind === 'keepsake' && screen.onDevice,
     filter: screen.kind === 'card' ? screen.position.filter : 'all',
     stillToDo: screen.kind==='card' && !!screen.position.stillToDo,
     setArchive,setFilter:(filter: CardFilter)=>setFilters({filter}),setStillToDo:(stillToDo: boolean)=>setFilters({stillToDo}),
     openPrompt: (promptId: string) => open({kind:'prompt',album,promptId},'pl-square-'+promptId),
     showKeepsake: (key: string) => open({kind:'keepsake',album:key},'pl-keepsake-trigger'),
+    showDeviceKeepsakes: (key: string) => open({kind:'keepsake',album:key,onDevice:true},'pl-device-keepsakes'),
     backToBoard: () => history.back(),
   };
 }

@@ -13,6 +13,7 @@ export function usePlayer() {
   const [message,setMessage] = useState('');
   const [clockOffset,setClockOffset] = useState(0);
   const [newPoint,setNewPoint] = useState<{album:string,promptId:string}|null>(null);
+  const [registrationReset,setRegistrationReset] = useState(0);
   const mounted = useRef(false);
   const offset = useRef(0);
   const requestVersion = useRef(0);
@@ -32,9 +33,11 @@ export function usePlayer() {
   }
   function albumClosed(key: string) {
     const device = current.current;
-    const round = device.albums[key]?.round;
-    if (!round) return false;
-    return round.phase === 'ended' || device.last?.round?.phase === 'ended'
+    const album = device.albums[key];
+    if (!album) return false;
+    const {round} = album;
+    return (device.last !== null && album.playerId !== device.last.player?.id)
+      || round.phase === 'ended' || device.last?.round?.phase === 'ended'
       || (device.last !== null && round.id !== device.last.round?.id)
       || (round.endsAt !== null && Date.now() + offset.current >= round.endsAt);
   }
@@ -105,7 +108,7 @@ export function usePlayer() {
     if (!album || album.playerId !== current.current.last?.player?.id) return;
     inFlight.current.add(entry.key);
     try {
-      await api('/api/claims','POST',{roundId:album.round.id,promptId:entry.promptId,partnerLength:entry.partner.trim().length,answerLength:entry.answer.trim().length});
+      await api('/api/claims','POST',{playerId:album.playerId,roundId:album.round.id,promptId:entry.promptId,partnerLength:entry.partner.trim().length,answerLength:entry.answer.trim().length});
       const latest = current.current.memories[entry.key];
       if (latest && latest.status === 'pending') {
         if (mounted.current) setNewPoint({album:latest.album,promptId:latest.promptId});
@@ -118,6 +121,8 @@ export function usePlayer() {
       if (e instanceof ApiError && e.status === 409) {
         await updateMemory({...latest,status:'local'});
         if (mounted.current) setMessage('Scoring closed before this point arrived. The conversation is in your keepsake.');
+      } else if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        await refresh();
       } else if (e instanceof ApiError && e.status === 400) {
         const draft: Memory = {...latest,status:'draft'};
         await updateMemory(albumClosed(draft.album) ? closeDraft(draft) : draft);
@@ -145,6 +150,10 @@ export function usePlayer() {
     const key = game.round && game.player ? albumKey(game.round.id,game.player.id) : null;
     const previous = current.current.last;
     change({...current.current,last:game,albums});
+    if (previous?.player && !game.player) {
+      setRegistrationReset(count => count + 1);
+      setMessage('Your registration is no longer active. Join again to play. Your keepsakes are still on this phone.');
+    }
     if (!previous || JSON.stringify({...previous,serverNow:0}) !== JSON.stringify({...game,serverNow:0})) {
       void persist('meta',{key:'last',value:game,clockOffset:offset.current});
     }
@@ -153,8 +162,12 @@ export function usePlayer() {
       if (row.album === key && claimed.has(row.promptId) && row.status !== 'accepted') {
         if (row.status === 'pending') setNewPoint({album:row.album,promptId:row.promptId});
         void updateMemory({...row,status:'accepted'});
-      } else if (row.status === 'pending' && albums[row.album]?.playerId === game.player?.id) {
-        void send(row);
+      } else if (row.status === 'pending') {
+        if (game.player && albums[row.album]?.playerId === game.player.id) void send(row);
+        else void updateMemory({...row,status:'local'});
+      } else if (row.status === 'draft' && albums[row.album]?.playerId !== game.player?.id) {
+        const archived = closeDraft(row);
+        if (archived !== row) void updateMemory(archived);
       }
     }
     setConnected(true);
@@ -173,7 +186,7 @@ export function usePlayer() {
     requestVersion.current++;
     try {
       const state = await api<GameState>('/api/join','POST',{nickname});
-      if (mounted.current) { requestVersion.current++; applyGame(state); }
+      if (mounted.current) { requestVersion.current++; setMessage(''); applyGame(state); }
     } catch (e) {
       if (e instanceof ApiError && e.status === 0 && mounted.current) setConnected(false);
       throw e;
@@ -254,5 +267,5 @@ export function usePlayer() {
       document.removeEventListener('visibilitychange',recheck);
     };
   },[]);
-  return { device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,editText,saveKeepsake,choosePhoto,clearAlbum,refresh,newPoint };
+  return { device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,editText,saveKeepsake,choosePhoto,clearAlbum,refresh,newPoint,registrationReset };
 }

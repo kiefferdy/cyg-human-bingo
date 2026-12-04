@@ -79,13 +79,6 @@ test('a single-category card supports Still to do and offers Show all squares wh
   await page.getByLabel('Partner’s nickname').fill('Test Partner');
   await page.getByLabel(prompts[0].detail,{exact:true}).fill('A test answer');
   const claim=page.getByRole('button',{name:'Claim 1 point'});
-  const selfie=page.getByRole('button',{name:'Add optional selfie'});
-  await expect(selfie).toHaveAttribute('aria-expanded','false');
-  await selfie.click();
-  await expect(selfie).toHaveAttribute('aria-expanded','true');
-  const claimBox=await claim.boundingBox(), photoBox=await page.locator('.pl-photo').boundingBox();
-  expect(claimBox!.y+claimBox!.height).toBeLessThanOrEqual(photoBox!.y);
-  await expect(page.getByLabel('Choose an existing photo')).toBeVisible();
   await claim.evaluate((button: HTMLButtonElement)=>{
     // Two submit events before the browser finishes navigating should go back just once.
     button.form!.requestSubmit(button);
@@ -99,6 +92,40 @@ test('a single-category card supports Still to do and offers Show all squares wh
   await expect(remaining).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('.pl-square')).toContainText('Complete');
 });
+
+for (const width of [320,1280]) {
+  test('the selfie precedes the full-width claim in reading and keyboard order at '+width+'px',async ({page})=>{
+    await page.setViewportSize({width,height:850});
+    await openCard(page,[seedPrompts[0]]);
+    await page.locator('.pl-square').click();
+    const name=page.getByLabel('Partner’s nickname');
+    const answer=page.getByLabel(seedPrompts[0].detail,{exact:true});
+    const camera=page.getByLabel('Take a selfie');
+    const file=page.getByLabel('Choose an existing photo');
+    const claim=page.getByRole('button',{name:'Claim 1 point'});
+    await expect(camera).toBeVisible();
+    await expect(file).toBeVisible();
+    await expect(claim).toBeDisabled();
+    await name.fill('Ari');
+    await name.press('Tab');
+    await expect(answer).toBeFocused();
+    await answer.fill('   ');
+    await expect(claim).toBeDisabled();
+    await answer.fill('Moana');
+    await expect(claim).toBeEnabled();
+    await answer.press('Tab');
+    await expect(camera).toBeFocused();
+    await camera.press('Tab');
+    await expect(file).toBeFocused();
+    await file.press('Tab');
+    await expect(claim).toBeFocused();
+    const claimBox=await claim.boundingBox();
+    const selfieBox=await page.getByRole('group',{name:'Selfie (optional)'}).boundingBox();
+    expect(claimBox!.y).toBeGreaterThanOrEqual(selfieBox!.y+selfieBox!.height);
+    expect(claimBox!.width).toBeCloseTo(selfieBox!.width,0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
 
 test('the buzzer returns a filtered card to all results and keeps old rounds identifiable at 320px',async ({page})=>{
   const game=await openCard(page,seedPrompts,[seedPrompts[0].id]);

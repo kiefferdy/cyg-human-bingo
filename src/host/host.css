@@ -102,6 +102,24 @@
 .host-dialog p{line-height:1.5;margin:.65rem 0 1rem;color:var(--host-muted)}
 .host-dialog-actions{justify-content:flex-end;flex-wrap:wrap}
 .host-sr{position:absolute;clip:rect(0,0,0,0);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap}
+.host-tabs{display:flex;gap:.35rem;margin:1.45rem 0 0;border-bottom:1px solid var(--host-border)}
+.host-tabs button{border:0;border-bottom:3px solid transparent;background:transparent;color:var(--host-muted);padding:.65rem 1.1rem;min-height:44px;font:inherit;font-weight:650;cursor:pointer}
+.host-tabs button[aria-selected=true]{border-color:#886222;color:var(--host-ink)}
+.host-players{margin-top:1.2rem;display:grid;gap:1rem;padding:clamp(.85rem,2.2vw,1.7rem)}
+.host-players-head{display:flex;align-items:baseline;justify-content:space-between;gap:.65rem;flex-wrap:wrap}
+.host-player-total{color:var(--host-muted);font-variant-numeric:tabular-nums}
+.host-players>.field{width:min(100%,25rem)}
+.host-roster{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.93rem}
+.host-roster th,.host-roster td{padding:.35rem .45rem;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--host-border)}
+.host-roster thead th{font-size:.83rem;color:var(--host-muted);padding-block:.7rem}
+.host-roster :is(th,td):nth-child(2){width:clamp(3.5rem,16%,9rem);text-align:center;font-variant-numeric:tabular-nums}
+.host-roster :is(th,td):last-child{width:clamp(5.5rem,27%,9rem);text-align:right}
+.host-roster .host-player-remove{min-height:44px;padding:.32rem .48rem}
+.host-shell .host-player-remove{color:#823d30}
+.host-shell .host-destructive{background:#853d30;border-color:#853d30;color:#fff}
+.host-clear-players{padding-top:.8rem;border-top:1px solid var(--host-border)}
+.host-players .host-dialog .field{margin-block:1rem}
+.host-players .host-dialog h2{overflow-wrap:anywhere}
 .host-login{max-width:560px;margin:clamp(1.5rem,9vh,7rem) auto}
 .host-login>.host-header{display:block}
 .host-login-form{display:grid;gap:1rem;padding:1.3rem}

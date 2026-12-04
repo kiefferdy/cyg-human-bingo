@@ -7,7 +7,7 @@ Built with React, TypeScript, Vite, a Cloudflare Worker and D1. One deployment s
 | Page | Who uses it |
 | --- | --- |
 | `/` | Students join with a nickname, complete squares and save their keepsake. |
-| `/host` | The organizer signs in, edits prompts, opens the waiting room, sets prizes and controls scoring. |
+| `/host` | The organizer signs in, edits prompts, manages registered players, opens the waiting room, sets prizes and controls scoring. |
 | `/leaderboard` | The projector shows a join QR code, countdown, standings and final results. The QR uses the current site's public address. |
 
 ## Run a local rehearsal
@@ -36,6 +36,14 @@ Open the printed local URL. Add `/host` to it and sign in with the value you set
 4. Choose **Preview player card** to try the current order, filters and squares, including unsaved edits. Tap a tile to see what the student will be asked. Close the preview to continue editing. On a larger screen, switch between **Phone** and **Wide**.
 5. Choose **Save draft** to keep your work, even with an empty card or unfinished prompts. A validation link takes you to the field that needs attention. If the draft exceeds 96 KiB, shorten some text or remove prompts and save again.
 6. To enable **Start round**, save at least one prompt and complete every prompt on the card. Starting freezes that edition. Edits during a round apply to future rounds. If two organizers edit at once, review the combined draft and choose which wording or order to keep where their changes conflict.
+
+## Clear rehearsal players
+
+Open **Host desk → Players** to see all registered nicknames, including players with zero points. Search for a nickname to find one person. The score column identifies the round it covers. You can switch back to **Prompts** to continue an unsaved edit.
+
+When scoring is closed, choose **Remove player** beside a nickname or **Clear all players** at the bottom. Bulk clearing covers the entire roster, even with a search filter. Review the count and type `CLEAR` to confirm. If a registration changes during confirmation, review the refreshed roster and confirm again. During scoring you can still view the list.
+
+Removal frees the nickname, ends the registration and erases its points from every round. This can change the winners still showing on the projector. The removed player can join again with a fresh score. Their saved photos and conversations remain under **View keepsakes on this phone** in the same browser. Starting another round retains registrations, so for a fresh event roster, clear the rehearsal players before students check in.
 
 ## Run the 20-minute game
 
@@ -69,11 +77,11 @@ Cloudflare documents the setup in its [React and Vite guide](https://developers.
 
 D1 stores deck revisions, round snapshots, public nicknames, hashed session credentials and accepted prompt IDs. The server checks the round and deadline in the same database operation that awards a point. Repeated claims return the original result, including a retry after closing time.
 
-Partner names, free-text answers and optional resized selfies stay on the player's device in IndexedDB. Point requests send the round and prompt IDs and the two required field lengths. This is a trust-based icebreaker. The server verifies a claim's timing and uniqueness. A point appears as confirmed when the server accepts it. If the connection drops, the phone retains the entry for retry. A conversation that reaches the server too late can still appear on the keepsake.
+Partner names, free-text answers and optional resized selfies stay on the player's device in IndexedDB. Point requests send the player, round and prompt IDs and the two required field lengths. This is a trust-based icebreaker. The server verifies the registration, timing and uniqueness of each claim. A point appears as confirmed when the server accepts it. If the connection drops, the phone retains the entry for retry. A conversation that reaches the server too late can still appear on the keepsake.
 
 At cutoff, an unsubmitted conversation with both a partner nickname and an answer goes into the keepsake automatically and earns zero points. A name, an answer or a photo is enough to start a conversation. Players can return to **Finish your conversations** in the original round, fill in the missing details and choose **Save to keepsake**. Only finished entries appear in the PNG.
 
-Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. Keepsakes with more than 25 finished conversations download as numbered PNG pages. Phones with limited memory may produce smaller pages. Where the phone supports image sharing, use its share sheet. Older rounds are accessible in the keepsake round selector.
+Use the same phone, browser and address to return to saved keepsakes. Download images before clearing browser data. The site header shows today’s date in Manila. Keepsake images show the date the round started in Manila, even if you download them later. Keepsakes with more than 25 finished conversations download as numbered PNG pages. Phones with limited memory may produce smaller pages. Where the phone supports image sharing, use its share sheet. Older rounds are accessible in the keepsake round selector.
 
 ## Verify the build
 

@@ -30,9 +30,9 @@ export default function PhotoField({photo, onChoose, disabled=false}: {
       setBusy(false);
     }
   }
-  return <div className="pl-photo">
-    <div className="pl-photo-heading"><strong>Selfie together</strong><span>Optional</span></div>
-    <p>Ask first. If you both want a photo, it stays on this phone for your keepsake.</p>
+  return <div className="pl-photo" role="group" aria-label="Selfie (optional)">
+    <strong>Selfie <span className="pl-photo-optional">(optional)</span></strong>
+    <p>Ask your partner first. Your photo stays on this phone.</p>
     {url && <img className="pl-selfie" src={url} alt="Your selected keepsake photo" />}
     <div className="pl-photo-actions">
       <label className="pl-file">{photo ? 'Retake selfie' : 'Take a selfie'}<input aria-label={photo ? 'Retake selfie' : 'Take a selfie'} type="file" accept="image/*" capture="user" disabled={busy || disabled} onChange={event => { void choose(event.target.files?.[0]); event.target.value=''; }}/></label>

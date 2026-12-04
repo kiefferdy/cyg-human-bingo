@@ -1,5 +1,5 @@
 export type PrintEntry = {name: string, note: string, label: string, image?: HTMLImageElement};
-export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], artwork?: HTMLImageElement | null, pageNumber?: number) {
+export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], roundDate: string, artwork: HTMLImageElement | null, pageNumber?: number) {
   const width = 1080;
   const heroHeight = 488;
   const firstRow = 588;
@@ -210,7 +210,7 @@ export function drawKeepsake(canvas: HTMLCanvasElement, entries: PrintEntry[], a
   }
   if (!rows.length) write("Your conversations go here.",nameX,698,"italic 41px " + serif,muted);
   line(pad,footerTop,width-pad,footerTop,"#9eaa98",1.5);
-  write("Dec 12, 2026",pad,footerTop + 66,"italic 34px " + serif,ink);
+  write(roundDate,pad,footerTop + 66,"italic 34px " + serif,ink);
   ctx.font = "27px " + sans;
   if (pageNumber) {
     const pageLabel = "Page " + pageNumber;

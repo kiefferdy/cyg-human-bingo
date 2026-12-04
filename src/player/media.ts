@@ -1,5 +1,6 @@
 import { drawKeepsake, type PrintEntry } from './draw';
 import type { Album, Memory } from './device';
+import { manilaDate } from '../manilaDate';
 
 function imageAt(url: string, errorMessage = 'Your phone could not read that photo. Try another image.'): Promise<HTMLImageElement> {
   return new Promise((resolve,reject) => {
@@ -45,6 +46,7 @@ export async function reducePhoto(file: File) {
   }
 }
 export async function makeImages(album: Album, memories: Memory[]): Promise<Blob[]> {
+  const roundDate = manilaDate(album.round.startsAt ?? album.when, 'keepsake');
   const prompts = new Map(album.round.prompts.map(prompt => [prompt.id,prompt]));
   const artwork = await parol();
   async function render(rows: Memory[], pageNumber?: number) {
@@ -61,7 +63,7 @@ export async function makeImages(album: Album, memories: Memory[]): Promise<Blob
         }
         entries.push(entry);
       }
-      drawKeepsake(canvas,entries,artwork,pageNumber);
+      drawKeepsake(canvas,entries,roundDate,artwork,pageNumber);
       return await toBlob(canvas,'image/png');
     } finally {
       for (const url of urls) URL.revokeObjectURL(url);

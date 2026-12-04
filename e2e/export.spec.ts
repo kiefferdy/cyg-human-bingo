@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { Album, Memory } from '../src/player/device'
 import { seedPrompts, type Round } from '../shared/domain'
 
+test.use({timezoneId:'America/Los_Angeles'})
+
 const cases = [
   {count:0, pages:[0]}, {count:1, pages:[1]}, {count:25, pages:[25]},
   {count:26, pages:[25,1]}, {count:51, pages:[25,25,1]},
@@ -11,13 +13,17 @@ const cases = [
 
 for (const {count, pages, failedPage} of cases) {
   test('exports '+count+' conversations and photos in order'+(failedPage ? ' when page '+failedPage+' exceeds device capacity' : ''), async ({page}) => {
+    await page.clock.setFixedTime(new Date('2027-01-11T23:00:00Z'))
     await page.goto('/')
     const result = await page.evaluate(async ({count,failedPage}) => {
       // Import the same module Vite serves to the mobile client.
       const mediaUrl = new URL('/src/player/media.ts',location.href).href
       const {makeImages} = await import(mediaUrl) as typeof import('../src/player/media')
-      const album: Album = {key:'album',playerId:'guest',nickname:'Ada',when:0,round:{
-        id:'round',phase:'ended',startsAt:0,endsAt:1000,prizes:3,
+      // A legacy album without a round start uses its saved timestamp.
+      const when = Date.parse('2026-12-07T17:00:00Z')
+      const startsAt = count === 1 ? null : Date.parse('2026-12-02T16:05:00Z')
+      const album: Album = {key:'album',playerId:'guest',nickname:'Ada',when,round:{
+        id:'round',phase:'ended',startsAt,endsAt:(startsAt ?? when) + 900000,prizes:3,
         prompts:Array.from({length:count},(_,i)=>({id:'p'+i,kind:'action',title:'Activity',instruction:'Exchange a greeting.',detail:'Greeting '+i,example:'Hello'}))
       }}
       const rows: Memory[] = []
@@ -97,6 +103,7 @@ for (const {count, pages, failedPage} of cases) {
         expect(result.text[i].filter(s=>s.startsWith(field+' '))).toEqual(ids.map(id=>field+' '+id))
       }
       expect(result.text[i].filter(s=>s.startsWith('Page '))).toEqual(pages.length > 1 ? ['Page '+(i+1)] : [])
+      expect(result.text[i]).toContain(count === 1 ? 'Dec 8, 2026' : 'Dec 3, 2026')
       offset+=size
     }
   })

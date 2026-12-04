@@ -41,13 +41,8 @@ async function verifyExport(page: Page, names: string[], excluded: string[] = []
   for (const missing of excluded) expect(painted).not.toContain(missing);
 }
 
-test('the buzzer keeps a complete unclaimed conversation and its processing photo', async ({page}) => {
-  const {start,game,requests} = await rehearsal(page);
-  await openSquare(page,0);
-  await page.getByLabel('Partner’s nickname').fill('Mika');
-  await page.getByLabel(seedPrompts[0].detail,{exact:true}).fill('Spirited Away');
-
-  // Hold the actual JPEG encoder callback until the timer has locked scoring.
+async function stagePhoto(page: Page) {
+  // Hold the JPEG encoder so submission or cutoff can win the race.
   const data = await page.evaluate(() => {
     const original = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function(callback,type,quality) {
@@ -60,9 +55,42 @@ test('the buzzer keeps a complete unclaimed conversation and its processing phot
     ctx.fillStyle='#fa13ce'; ctx.fillRect(0,0,120,60);
     return canvas.toDataURL().split(',')[1];
   });
-  await page.getByRole('button',{name:'Add optional selfie'}).click();
   await page.getByLabel('Choose an existing photo').setInputFiles({name:'parol.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
   await page.waitForFunction(()=>'finishTestPhoto' in window);
+}
+
+test('claiming during photo preparation keeps the photo through an immediate refresh', async ({page}) => {
+  const {game,requests} = await rehearsal(page);
+  await page.route('**/api/claims', route => {
+    game.claimed=[seedPrompts[0].id];
+    return route.fulfill({json:{accepted:true,promptId:seedPrompts[0].id}});
+  });
+  await openSquare(page,0);
+  await page.getByLabel('Partner’s nickname').fill('Mika');
+  await page.getByLabel(seedPrompts[0].detail,{exact:true}).fill('Spirited Away');
+  await stagePhoto(page);
+  await page.getByRole('button',{name:'Claim 1 point'}).click();
+  await expect(page.locator('.pl-square.pl-done')).toHaveCount(1);
+  // Reload before releasing the encoder. The original file must already be on this phone.
+  await page.reload();
+  await openSquare(page,0);
+  await expect(page.getByText('✓ Point recorded')).toBeVisible();
+  await expect(page.getByAltText('Your selected keepsake photo')).toBeVisible();
+  await expect.poll(()=>page.evaluate(async ()=>{
+    const path=new URL('/src/player/device.ts',location.href).href;
+    const {readDevice}=await import(path) as typeof import('../src/player/device');
+    const saved=Object.values((await readDevice()).memories)[0];
+    return saved?.photo?.type;
+  })).toBe('image/jpeg');
+  expect(requests).toEqual(['POST']);
+});
+
+test('the buzzer keeps a complete unclaimed conversation and its processing photo', async ({page}) => {
+  const {start,game,requests} = await rehearsal(page);
+  await openSquare(page,0);
+  await page.getByLabel('Partner’s nickname').fill('Mika');
+  await page.getByLabel(seedPrompts[0].detail,{exact:true}).fill('Spirited Away');
+  await stagePhoto(page);
   await expect(page.getByRole('button',{name:/Claim 1 point/})).toBeEnabled();
   game.serverNow = start+61_000;
   await page.clock.fastForward(61_000);

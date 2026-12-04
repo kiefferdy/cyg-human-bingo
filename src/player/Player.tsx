@@ -32,14 +32,14 @@ function JoinCard({join}: {join: (name:string) => Promise<void>}) {
 }
 
 export default function Player() {
-  const {device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,editText,choosePhoto,saveKeepsake,clearAlbum,refresh,newPoint} = usePlayer();
+  const {device,ready,connected,clockOffset,storageProblem,message,setMessage,join,claim,editText,choosePhoto,saveKeepsake,clearAlbum,refresh,newPoint,registrationReset} = usePlayer();
   const [clock,setClock] = useState(Date.now);
   const player = device.last?.player;
   const round = device.last?.round;
   const currentAlbum = currentRoundAlbum(device)?.key ?? '';
   const now = clock + clockOffset;
   const locked = !round || round.phase !== 'playing' || (round.endsAt !== null && now >= round.endsAt);
-  const {view,archive,setArchive,filter,setFilter,stillToDo,setStillToDo,active,openPrompt,showKeepsake,backToBoard} = usePlayerNavigation(ready,currentAlbum,round?.prompts,locked);
+  const {view,archive,onDevice,setArchive,filter,setFilter,stillToDo,setStillToDo,active,openPrompt,showKeepsake,showDeviceKeepsakes,backToBoard} = usePlayerNavigation(ready,currentAlbum,round?.prompts,locked,registrationReset);
   const lobby = !currentAlbum;
   useEffect(() => {
     if (!round || round.phase !== 'playing') return;
@@ -47,11 +47,13 @@ export default function Player() {
     setClock(Date.now());
     return ()=>clearInterval(id);
   },[round?.phase,round?.id]);
-  const archives = Object.values(device.albums).filter(album=>!player || album.playerId===player.id).sort((a,b)=>b.when-a.when);
+  const albums = Object.values(device.albums).sort((a,b)=>b.when-a.when);
   const memories = Object.values(device.memories);
   const savedAlbumKeys = new Set(memories.filter(started).map(row=>row.album));
+  const deviceKeepsakes = albums.filter(album=>savedAlbumKeys.has(album.key));
+  const archives = onDevice || !player ? deviceKeepsakes : albums.filter(album=>album.playerId===player.id);
   const latestKeepsake = archives.find(album=>savedAlbumKeys.has(album.key));
-  const selected = archives.find(album=>album.key===archive) || device.albums[currentAlbum] || latestKeepsake;
+  const selected = archives.find(album=>album.key===archive) || (onDevice ? latestKeepsake : device.albums[currentAlbum] || latestKeepsake);
   const albumRows = memories.filter(m=>m.album===selected?.key).sort((a,b)=>a.when-b.when);
   const galleryRows = albumRows.filter(m=>m.status!=='draft' && m.status!=='unfinished' && hasText(m));
   const unfinished = albumRows.filter(m=>m.status==='unfinished');
@@ -60,6 +62,8 @@ export default function Player() {
   const claims = new Set([...(device.last?.claimed || []),...currentRows.filter(m=>m.status==='accepted').map(m=>m.promptId)]);
   const prompt = active?.album===currentAlbum ? round?.prompts.find(p=>p.id===active.promptId) : undefined;
   const openKeepsake = () => showKeepsake(currentAlbum || latestKeepsake?.key || '');
+  const deviceLink = deviceKeepsakes.some(album=>album.playerId!==player?.id) &&
+    <button id="pl-device-keepsakes" className="pl-back" type="button" onClick={()=>showDeviceKeepsakes(deviceKeepsakes[0].key)}>View keepsakes on this phone</button>;
   const remaining = (round?.endsAt ?? now)-now;
   const announcement = !player || lobby ? '' : locked ? 'Scoring has closed.' : remaining<=60_000 ? 'One minute or less remains.' : '';
   const progress = round && !lobby && <RoundProgress points={claims.size} total={round.prompts.length} remaining={remaining} closed={locked}/>;
@@ -94,7 +98,7 @@ export default function Player() {
       </div>
     </section>
     {warnings}
-    {latestKeepsake && <button id="pl-keepsake-trigger" className="pl-back" type="button" onClick={openKeepsake}>View keepsakes on this phone</button>}
+    {deviceLink}
   </div>;
 
   return <div className="wrap pl-layout">
@@ -111,5 +115,6 @@ export default function Player() {
     <ol className="pl-how"><li>Pick a square and introduce yourself to a partner.</li><li>Do the activity or find someone who fits the clue.</li><li>Enter their nickname and your answer for one point. A selfie is optional.</li></ol></> :
       <PlayerCard prompts={round?.prompts ?? []} nickname={player.nickname} closed={locked} rows={new Map(currentRows.map(row=>[row.promptId,row]))} claims={claims}
         filter={filter} onFilter={setFilter} stillToDo={stillToDo} onStillToDo={setStillToDo} onOpen={openPrompt} onKeepsake={openKeepsake}/>}
+    {deviceLink}
   </div>;
 }
