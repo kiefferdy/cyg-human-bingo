@@ -166,8 +166,13 @@ export default function Host() {
     dialogOpener.current = null;
     confirmBox.current?.close();
     setConfirm(null);
+    if (!nextFocus && opener?.isConnected && !opener.matches(":disabled")) {
+      // Restore immediately on Cancel. A deferred focus can steal the user's next Tab.
+      opener.focus();
+      return;
+    }
     requestAnimationFrame(() => {
-      const target = nextFocus ? nextFocus() : opener;
+      const target = nextFocus?.();
       if (target?.isConnected && !target.matches(":disabled")) target.focus();
       else (roundHeading.current ?? document.getElementById("host-key"))?.focus();
     });

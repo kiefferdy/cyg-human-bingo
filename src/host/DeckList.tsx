@@ -60,7 +60,7 @@ export default function DeckList({draft, selected, disabled, invalid, onSelect, 
   }
   function closeMove() {
     dialog.current?.close(); setMovingId(null);
-    requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));
+    opener.current?.focus({preventScroll:true});
   }
   function menuKey(e: KeyboardEvent, id: string) {
     const buttons = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
