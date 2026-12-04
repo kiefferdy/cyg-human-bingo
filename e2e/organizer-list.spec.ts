@@ -102,6 +102,41 @@ for(const width of [320,390,760]) {
   });
 }
 
+for (const width of [320, 390]) {
+  test('at '+width+'px Undo stays in the save bar after removing prompt 25', async ({page}) => {
+    await page.setViewportSize({width, height:width === 320 ? 640 : 844});
+    const server = await stub(page);
+    const last = seedPrompts[24];
+    const neighbor = pick(page, seedPrompts[23].id);
+    const toolbar = page.locator('.host-save');
+    const undo = toolbar.getByRole('button', {name:'Undo removal'});
+    const save = toolbar.getByRole('button', {name:'Save draft'});
+
+    await remove(page, last);
+    await expect(neighbor).toBeFocused();
+    await expect(undo).toBeInViewport({ratio:1});
+    await expect(save).toBeInViewport({ratio:1});
+    await expect(toolbar.getByText('Unsaved changes', {exact:true})).toBeInViewport({ratio:1});
+    await expect(neighbor).toBeInViewport({ratio:1});
+    const neighborBox = (await neighbor.boundingBox())!;
+    const toolbarBox = (await toolbar.boundingBox())!;
+    expect(neighborBox.y + neighborBox.height).toBeLessThanOrEqual(toolbarBox.y + 1);
+
+    await undo.click();
+    const restored = page.getByRole('list', {name:'Prompt order'}).locator('.host-pick').nth(24);
+    await expect(restored).toHaveId('deck-pick-'+last.id);
+    await expect(restored).toContainText(last.title);
+    await expect(restored).toBeFocused();
+    await expect(save).toBeDisabled();
+
+    await remove(page, last);
+    await save.click();
+    await expect(toolbar.getByText('Draft saved', {exact:true})).toBeVisible();
+    await expect(page.getByRole('button', {name:'Undo removal'})).toHaveCount(0);
+    expect(server.saved().draft.map(prompt => prompt.id)).toEqual(seedPrompts.slice(0,24).map(prompt => prompt.id));
+  });
+}
+
 test('touch dragging only the handle moves 25 to 1 with page autoscroll',async({browser})=>{
   const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,baseURL:test.info().project.use.baseURL as string});
   try {

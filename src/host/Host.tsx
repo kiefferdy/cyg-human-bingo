@@ -435,6 +435,7 @@ export default function Host() {
         <p>{round?.phase === "playing" ? "Edits apply to the next round. Players keep their current cards." : "Choose the prompts players will use when you start the round."}</p></div>
         <button type="button" className="btn quiet host-back" onClick={deckView.backToList}>Back to prompts</button>
         <div className="host-save"><span className={'host-save-state' + (dirty ? " is-dirty" : "")}>{dirty ? "Unsaved changes" : "Draft saved"}</span>
+        {undo && <button type="button" className="btn quiet host-undo" disabled={blockedEditing} onClick={undoRemoval}>Undo removal</button>}
         <button type="button" ref={deckView.previewButton} className="btn secondary host-preview-button"
           onClick={() => deckView.openPreview(prompt?.id ?? "")}>Preview player card</button>
         <button className="btn" disabled={!dirty || busy || !!latest || exceedsSaveLimit} onClick={save}>{busy ? "Working…" : "Save draft"}</button></div></div>
@@ -454,7 +455,6 @@ export default function Host() {
       }}>Combine drafts</button></article>}
     <div className="host-deck-feedback" role="status">
       {announcement && <span>{announcement}</span>}
-      {undo && <button type="button" className="btn quiet" disabled={blockedEditing} onClick={undoRemoval}>Undo removal</button>}
     </div>
     {issues.length > 0 && <div id="host-validation" tabIndex={-1} className="notice host-validation"><strong>Deck needs attention</strong>
       <ul>{issues.map((issue,i) => <li key={i}>{issue.id ?

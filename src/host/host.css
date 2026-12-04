@@ -141,7 +141,6 @@
 .deck-menu button{min-height:44px;border:0;background:transparent;text-decoration:underline;text-underline-offset:.18em;font:inherit;font-size:.84rem;color:var(--host-ink)}
 .deck-menu button:last-child{color:#76392d}
 .host-deck-feedback:not(:empty){display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin:0 0 1rem;padding:.55rem .8rem;border:1px solid #b4c5ad;background:#f0f4e9;border-radius:8px;font-size:.9rem}
-.host-deck-feedback .btn{min-height:40px;padding:.3rem .5rem}
 .host-validation{margin-bottom:1rem}
 @media(max-width:540px){.host-fields{grid-template-columns:1fr}}
 @media(max-width:760px){
@@ -151,11 +150,13 @@
   .host-save{margin-left:auto}
   .host-shell:not(.is-editing) .host-workbench{display:none}
   .host-shell.is-editing :is(.host-header,.host-round,.host-editor-copy,.host-list-panel,.host-validation){display:none}
-  :root:has(.host-save){scroll-padding-bottom:calc(6rem + env(safe-area-inset-bottom))}
-  .host-shell:has(.host-save){padding-bottom:calc(6rem + env(safe-area-inset-bottom) + var(--host-keyboard-inset,0px))}
+  :root:has(.host-save){--host-toolbar-space:6rem;scroll-padding-bottom:calc(var(--host-toolbar-space) + env(safe-area-inset-bottom))}
+  :root:has(.host-undo){--host-toolbar-space:7.5rem}
+  .host-shell:has(.host-save){padding-bottom:calc(var(--host-toolbar-space) + env(safe-area-inset-bottom) + var(--host-keyboard-inset,0px))}
   .host-shell.is-editing .host-section-head{justify-content:space-between;flex-wrap:nowrap;margin:0 0 .85rem}
   .host-shell.is-editing .host-back{display:inline-flex;text-align:left;padding-inline:.25rem}
   .host-shell .host-save{position:fixed;inset:auto 0 var(--host-keyboard-inset,0px);z-index:4;margin:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:.15rem .5rem;padding:.45rem max(.85rem,env(safe-area-inset-right)) calc(.5rem + env(safe-area-inset-bottom)) max(.85rem,env(safe-area-inset-left));box-shadow:0 -1px 5px #122b1b22;background:var(--host-card);border-top:1px solid var(--host-border)}
-  .host-shell .host-save-state{grid-column:1/-1}
+  .host-shell .host-preview-button{grid-column:1}
+  .host-shell .host-undo{justify-self:end}
   .host-shell .host-save .btn{order:0;min-height:44px;padding:.45rem .5rem}
 }
