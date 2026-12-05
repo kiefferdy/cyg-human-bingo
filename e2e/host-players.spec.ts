@@ -33,6 +33,8 @@ test('two organizers review the roster, release nicknames and update final stand
     const playersTab = host.getByRole('tab',{name:'Players'});
     await playersTab.click();
     await expect(host.getByRole('rowheader')).toHaveText(['Bea','Mika','Zed']);
+    const remove = host.getByRole('button',{name:'Remove player Bea',exact:true});
+    await expect(remove).toHaveText('Remove player',{useInnerText:true});
     await expect(host.getByRole('row').filter({hasText:'Zed'}).getByRole('cell').first()).toHaveText('0');
     await host.getByRole('tab',{name:'Prompts'}).click();
     await expect(host.getByLabel('Card title',{exact:true})).toHaveValue('Still editing my prompt');
@@ -41,6 +43,21 @@ test('two organizers review the roster, release nicknames and update final stand
     await host.setViewportSize({width:320,height:740});
     await host.getByLabel('Search by nickname').fill('be');
     await expect(host.getByRole('rowheader')).toHaveText(['Bea']);
+    await expect(remove).toHaveText('Remove',{useInnerText:true});
+    const layout = await remove.evaluate(button => {
+      const label = document.createRange();
+      label.selectNodeContents(button);
+      const bounds = button.getBoundingClientRect();
+      const cell = button.closest('td')!.getBoundingClientRect();
+      return {
+        singleLine:label.getBoundingClientRect().height <= parseFloat(getComputedStyle(button).lineHeight) + 1,
+        height:bounds.height,
+        fits:bounds.left >= cell.left && bounds.right <= cell.right,
+      };
+    });
+    expect(layout.singleLine).toBe(true);
+    expect(layout.height).toBeGreaterThanOrEqual(44);
+    expect(layout.fits).toBe(true);
     expect(await host.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     const clear = host.getByRole('button',{name:'Clear all players',exact:true});
     await clear.click();
@@ -82,7 +99,6 @@ test('two organizers review the roster, release nicknames and update final stand
     const projector = await late.newPage();
     await projector.goto('/leaderboard');
     await expect(projector.getByRole('row').filter({hasText:'Bea'})).toContainText('Winner');
-    const remove = host.getByRole('button',{name:'Remove player Bea'});
     await expect(remove).toBeEnabled({timeout:12_000});
     await expect(host.getByRole('columnheader',{name:/Round \d+ points/})).toBeVisible();
     await expect(host.getByRole('row').filter({hasText:'Bea'}).getByRole('cell').first()).toHaveText('2');

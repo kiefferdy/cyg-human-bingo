@@ -114,7 +114,7 @@
 .host-roster thead th{font-size:.83rem;color:var(--host-muted);padding-block:.7rem}
 .host-roster :is(th,td):nth-child(2){width:clamp(3.5rem,16%,9rem);text-align:center;font-variant-numeric:tabular-nums}
 .host-roster :is(th,td):last-child{width:clamp(5.5rem,27%,9rem);text-align:right}
-.host-roster .host-player-remove{min-height:44px;padding:.32rem .48rem}
+.host-roster .host-player-remove{min-height:44px;padding:.32rem .48rem;white-space:nowrap}
 .host-shell .host-player-remove{color:#823d30}
 .host-shell .host-destructive{background:#853d30;border-color:#853d30;color:#fff}
 .host-clear-players{padding-top:.8rem;border-top:1px solid var(--host-border)}
@@ -125,6 +125,8 @@
 .host-login-form{display:grid;gap:1rem;padding:1.3rem}
 .host-login-form>.btn{justify-self:start}
 @media(max-width:760px){
+  .host-remove-qualifier{display:none}
+  .host-roster .host-player-remove{padding-inline:.25rem}
   .host-shell{padding:1rem .75rem 2rem}
   .host-header{margin-bottom:1.1rem}
   .host-editor-layout{grid-template-columns:1fr}

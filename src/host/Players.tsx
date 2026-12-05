@@ -125,7 +125,9 @@ export default function Players({scoring,disconnected,onExpire}: {
           <th scope="col"><span className="host-sr">Player actions</span></th></tr></thead>
         <tbody>{shown.map(player => <tr key={player.id}><th scope="row">{player.nickname}</th><td>{player.score}</td><td>
           <button type="button" className="btn quiet host-player-remove" disabled={locked}
-            aria-label={"Remove player "+player.nickname} onClick={e => open({kind:"remove",player},e.currentTarget)}>Remove player</button>
+            aria-label={"Remove player "+player.nickname} onClick={e => open({kind:"remove",player},e.currentTarget)}>
+            <span>Remove<span className="host-remove-qualifier"> player</span></span>
+          </button>
         </td></tr>)}</tbody>
       </table> : <p role="status">{total ? "No nicknames match your search." : "No players registered yet."}</p>}
       <div className="host-clear-players"><button type="button" className="btn secondary host-player-remove" disabled={!total || locked}
